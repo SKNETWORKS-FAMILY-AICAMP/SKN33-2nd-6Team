@@ -8,18 +8,17 @@ import pandas as pd
 import plotly.express as px
 import streamlit as st
 
-from common import get_artifact, get_raw_data
+from common import get_artifact, get_raw_data, get_v2_artifact, get_selected_model, render_model_toggle
 from src.features import clean_feature_label
 from src.predict import get_positive_class_shap
+from src.predict_v2 import get_catboost_shap
 
 artifact = get_artifact()
 raw_df = get_raw_data()
-pre = artifact["preprocessor"]
-explainer = artifact["explainer"]
 feature_cols = artifact["feature_cols"]
-feat_names = artifact["feature_names"]
 
 st.subheader("📊 고객 전체 이탈 현황")
+selected = render_model_toggle()
 
 total = len(raw_df)
 exited = (raw_df["Exited"] == 1).sum()
@@ -113,19 +112,25 @@ st.markdown("#### 🔬 전역 SHAP 변수 중요도 (샘플 150건 기준, 속�
 
 
 @st.cache_data
-def global_shap_importance():
+def global_shap_importance(model_choice):
     sample = raw_df.drop(columns=["id", "CustomerId", "Surname", "Exited", "age_band"], errors="ignore")
     sample = sample.sample(n=150, random_state=42)
-    X_t = pre.transform(sample[feature_cols])
-    sv = get_positive_class_shap(explainer.shap_values(X_t))
+    if model_choice == "v2":
+        v2_bundle = get_v2_artifact()
+        sv = get_catboost_shap(sample[feature_cols], v2_bundle)
+        names = list(v2_bundle.feature_names)
+    else:
+        X_t = artifact["preprocessor"].transform(sample[feature_cols])
+        sv = get_positive_class_shap(artifact["explainer"].shap_values(X_t))
+        names = artifact["feature_names"]
     mean_abs = np.abs(sv).mean(axis=0)
-    imp = pd.DataFrame({"feature": feat_names, "importance": mean_abs}).sort_values("importance", ascending=False).head(12)
+    imp = pd.DataFrame({"feature": names, "importance": mean_abs}).sort_values("importance", ascending=False).head(12)
     imp["label"] = imp["feature"].apply(clean_feature_label)
     return imp
 
 
-with st.spinner("SHAP 중요도 계산 중입니다 (랜덤포레스트 특성상 첫 로딩에 수 초 걸릴 수 있어요, 이후엔 캐시로 즉시 표시)..."):
-    imp = global_shap_importance()
+with st.spinner("SHAP 중요도 계산 중입니다 (첫 로딩에 수 초 걸릴 수 있어요, 이후엔 캐시로 즉시 표시)..."):
+    imp = global_shap_importance(selected)
 fig9 = px.bar(imp.sort_values("importance"), x="importance", y="label", orientation="h",
               labels={"importance": "평균 |SHAP| 값", "label": ""})
 fig9.update_layout(height=450)

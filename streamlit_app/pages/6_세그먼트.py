@@ -1,4 +1,5 @@
-"""국가·성별·연령대·상품수별 성능 편차를 분해해 보여주는 페이지."""
+"""국가·성별·연령대·상품수별 성능 편차를 분해해 보여주는 페이지.
+홈에서 고른 모델(기존/v2) 기준으로 세그먼트 성능을 보여준다."""
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -7,9 +8,14 @@ import pandas as pd
 import plotly.express as px
 import streamlit as st
 
+from common import render_model_toggle
 from src.paths import ARTIFACT_DIR
 
+V2_CMP_DIR = ARTIFACT_DIR / "v2_comparison"
+MODEL_NAME = {"v1": "기존(랜덤포레스트)", "v2": "v2(CatBoost+LightGBM+XGBoost)"}
+
 st.subheader("🧩 세그먼트별 모델 성능 — 어디가 취약한가")
+selected = render_model_toggle()
 st.markdown(
     "전체 평균 지표(Recall·Precision 등) 뒤에 숨어있는 **세그먼트별 편차**를 확인합니다. "
     "전체 Recall이 높아도, 특정 세그먼트에서는 훨씬 낮을 수 있습니다."
@@ -19,16 +25,17 @@ st.markdown(
 @st.cache_data
 def load_segments():
     return {
-        "국가별": pd.read_csv(ARTIFACT_DIR / "segment_geography.csv"),
-        "성별": pd.read_csv(ARTIFACT_DIR / "segment_gender.csv"),
-        "연령대별": pd.read_csv(ARTIFACT_DIR / "segment_age.csv"),
-        "상품수별": pd.read_csv(ARTIFACT_DIR / "segment_products.csv"),
+        "국가별": pd.read_csv(V2_CMP_DIR / "segment_geography_comparison.csv"),
+        "성별": pd.read_csv(V2_CMP_DIR / "segment_gender_comparison.csv"),
+        "연령대별": pd.read_csv(V2_CMP_DIR / "segment_age_comparison.csv"),
+        "상품수별": pd.read_csv(V2_CMP_DIR / "segment_products_comparison.csv"),
     }
 
 
 segments = load_segments()
 seg_choice = st.selectbox("세그먼트 기준 선택", list(segments.keys()))
-seg_df = segments[seg_choice]
+seg_df_all = segments[seg_choice]
+seg_df = seg_df_all[seg_df_all["모델"] == MODEL_NAME[selected]].drop(columns=["모델"]).reset_index(drop=True)
 seg_col = seg_df.columns[0]
 
 c1, c2 = st.columns(2)
