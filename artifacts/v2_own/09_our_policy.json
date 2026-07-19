@@ -1,7 +1,0 @@
-{
-  "policy": "cost_fp1_fn3 (팀 결정 — 기존 모델과 동일 비용행렬 유지)",
-  "threshold": 0.25,
-  "fn_cost": 3,
-  "fp_cost": 1,
-  "computed_on": "Validation (src.data.split_data), v2 저자의 recall_at_least_80(threshold=0.2078)과는 다름"
-}

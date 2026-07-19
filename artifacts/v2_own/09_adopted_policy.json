@@ -1,0 +1,8 @@
+{
+  "policy": "cost_fp1_fn3_min (팀 결정 — 기존 모델과 동일 비용행렬 유지)",
+  "threshold": 0.2320968952229262,
+  "fn_cost": 3,
+  "fp_cost": 1,
+  "source": "notebooks/modeling_v2/final_refit_outputs_roc_auc_v2/final_threshold_candidates.csv (v2 파이프라인의 독립 threshold-holdout 13,203행에서 계산됨)",
+  "note": "우리 Validation(src.data.split_data)에서 직접 재탐색을 시도했으나, 그 Validation의 89.83%가 v2 final refit 학습 데이터와 겹쳐(오염) 자체 재탐색을 폐기하고 이 값을 채택함. v2 저자 본인의 최종 선택은 recall_at_least_80(threshold=0.2078145838)이었음."
+}

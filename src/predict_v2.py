@@ -56,19 +56,23 @@ def load_v2_metadata() -> dict:
     """v2의 threshold·정책·Test 성능 요약.
 
     ROC-AUC/PR-AUC/Brier는 threshold와 무관한 순수 판별력·보정 지표라 팀원이 보고한
-    sealed_test_metrics.csv 값을 그대로 쓴다. 하지만 threshold·정책은 v2 저자 본인의
-    최종 선택(recall_at_least_80, final_policy.json)이 아니라, **팀이 결정한 대로 기존
-    모델과 동일한 비용행렬(FN:FP=3:1)로 우리가 직접 Validation에서 재계산**한
-    09_our_policy.json을 사용한다 (scripts/generate_v2_comparison.py가 생성).
+    sealed_test_metrics.csv 값을 그대로 쓴다(단일 값이라 어떤 threshold 정책이든 동일).
+
+    threshold·정책은 v2 저자 본인의 최종 선택(recall_at_least_80)도 아니고, 한때 시도했던
+    "우리 Validation에서 직접 재탐색"도 아니다 — 그 재탐색은 Validation의 89.83%가 v2 최종
+    재학습 데이터와 겹쳐(오염) 폐기했다. 대신 v2 파이프라인이 학습에서 완전히 제외해 둔 독립
+    threshold-holdout(13,203행)에서 계산된 09_adopted_policy.json(팀 비용행렬 FN:FP=3:1
+    기준, scripts/generate_v2_comparison.py가 final_threshold_candidates.csv에서 그대로
+    가져와 저장)을 사용한다.
     """
     metrics = pd.read_csv(_FINAL_REFIT_DIR / "sealed_test_metrics.csv").iloc[0]
-    our_policy_path = V2_OWN_DIR / "09_our_policy.json"
-    if not our_policy_path.exists():
+    adopted_policy_path = V2_OWN_DIR / "09_adopted_policy.json"
+    if not adopted_policy_path.exists():
         raise FileNotFoundError(
-            f"{our_policy_path}가 없습니다. 먼저 `python scripts/generate_v2_comparison.py`를 실행해 "
+            f"{adopted_policy_path}가 없습니다. 먼저 `python scripts/generate_v2_comparison.py`를 실행해 "
             "팀 결정(FN:FP=3:1)에 맞춘 v2 threshold를 생성하세요."
         )
-    policy = json.loads(our_policy_path.read_text(encoding="utf-8"))
+    policy = json.loads(adopted_policy_path.read_text(encoding="utf-8"))
     return {
         "model_name": "CatBoost+LightGBM+XGBoost 앙상블",
         "policy": policy["policy"],
@@ -78,9 +82,15 @@ def load_v2_metadata() -> dict:
         "roc_auc": metrics["roc_auc"],
         "pr_auc": metrics["pr_auc"],
         "brier_score": metrics["brier_score"],
-        "accuracy": metrics["accuracy"],
-        "recall": metrics["recall"],
     }
+
+
+def load_v2_threshold_candidates() -> pd.DataFrame:
+    """v2 파이프라인이 독립 threshold-holdout(13,203행)에서 계산해 둔 정책별 threshold 후보.
+
+    학습에 전혀 쓰이지 않은 데이터라 우리 Validation과 달리 오염 문제가 없다.
+    """
+    return pd.read_csv(_FINAL_REFIT_DIR / "final_threshold_candidates.csv")
 
 
 def predict_customer_v2(input_dict: dict, bundle):

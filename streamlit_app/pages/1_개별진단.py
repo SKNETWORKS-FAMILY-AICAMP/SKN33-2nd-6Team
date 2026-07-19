@@ -64,7 +64,7 @@ if submitted:
         best_th = v2_meta["best_threshold"]
         threshold_caption = (
             f"판단 기준(threshold)={best_th:.4f} · 비용행렬(FN:FP={v2_meta['fn_cost']}:{v2_meta['fp_cost']}) 기반 결정"
-            f"(기존 모델과 동일 방식, v2 자체 Validation에서 재계산) — SHAP 설명은 대표 모델 CatBoost 기준(예측 확률은 3개 모델 평균)"
+            f"(기존 모델과 동일 방식, v2 자체 독립 threshold-holdout에서 계산) — SHAP 설명은 대표 모델 CatBoost 기준(예측 확률은 3개 모델 평균)"
         )
     else:
         proba, shap_values = predict_customer(base, artifact)

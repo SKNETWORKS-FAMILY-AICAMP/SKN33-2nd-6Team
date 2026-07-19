@@ -26,7 +26,7 @@ from sklearn.metrics import (accuracy_score, average_precision_score, brier_scor
                               f1_score, log_loss, precision_score, recall_score, roc_auc_score)
 
 from src.data import get_feature_target, load_raw_data, split_data
-from src.evaluate import best_threshold_by_cost, search_threshold, segment_metrics
+from src.evaluate import segment_metrics
 from src.paths import ARTIFACT_DIR, MODEL_PATH, V2_OWN_DIR
 from threshold_policy_analysis import top_k_analysis, DEFAULT_TOP_K_RATES
 
@@ -40,9 +40,15 @@ MODEL_A = "기존(랜덤포레스트)"
 MODEL_B = "v2(CatBoost+LightGBM+XGBoost)"
 
 # 팀 결정: v2 채택 후에도 threshold 정책은 기존 비용행렬(FN:FP=3:1)을 그대로 유지한다.
-# (v2 저자 본인의 최종 선택은 recall_at_least_80/threshold=0.2078이었지만, 우리 팀은
-#  기존 모델과의 일관성을 위해 같은 비용 가정으로 재계산하기로 함 — MODEL_VALIDATION_V2
-#  검토 메모 참고. final_policy.json은 더 이상 threshold 출처로 쓰지 않는다.)
+#
+# 처음에는 이 threshold를 src.data.split_data()의 Validation에서 직접 재탐색했으나,
+# 팀원이 지적하고 직접 재현해 확인한 결과 그 Validation의 89.83%(33,007행 중 29,650행)가
+# v2 최종 재학습(final refit, training_rows=118,824)에 이미 쓰인 데이터였다 — 즉 모델이 이미
+# 본 데이터로 threshold를 고른 것이라 독립적인 재탐색이 아니었다. 그래서 자체 재탐색을 버리고,
+# v2 파이프라인이 애초에 학습에서 완전히 제외해 둔 독립 threshold-holdout(13,203행,
+# threshold_indices_RESERVED)에서 계산된 final_threshold_candidates.csv의 cost_fp1_fn3_min
+# 값을 그대로 채택한다. (반면 아래에서 쓰는 Test 33,007행은 v2의 sealed test와 해시가 일치하는
+# 완전히 독립된 셋이라 metrics 평가 자체는 문제없다 — threshold "선택" 과정만 오염돼 있었다.)
 FN_COST = 3
 FP_COST = 1
 
@@ -86,24 +92,28 @@ def main():
     v2_bundle = joblib.load(V2_DIR / "final_refit_ensemble.joblib")
     proba_b = v2_bundle.predict_proba(X_test)[:, 1]
 
-    print("  v2 threshold을 팀 결정(FN:FP=3:1)에 맞춰 Validation에서 직접 재계산합니다...")
-    proba_val_b = v2_bundle.predict_proba(X_val)[:, 1]
-    th_search_b = search_threshold(proba_val_b, y_val, FN_COST, FP_COST)
-    threshold_b = best_threshold_by_cost(th_search_b)
+    print("  v2 threshold: 독립 threshold-holdout 기준 final_threshold_candidates.csv에서"
+          " cost_fp1_fn3_min 값을 채택합니다 (자체 재탐색 아님 — 위 주석 참고)...")
+    candidates_b = pd.read_csv(V2_DIR / "final_threshold_candidates.csv")
+    row_b = candidates_b.loc[candidates_b["policy"] == "cost_fp1_fn3_min"].iloc[0]
+    threshold_b = float(row_b["threshold"])
 
     V2_OWN_DIR.mkdir(parents=True, exist_ok=True)
-    th_search_b.to_csv(V2_OWN_DIR / "09_our_threshold_search.csv", index=False)
-    (V2_OWN_DIR / "09_our_policy.json").write_text(
+    (V2_OWN_DIR / "09_adopted_policy.json").write_text(
         json.dumps({
-            "policy": "cost_fp1_fn3 (팀 결정 — 기존 모델과 동일 비용행렬 유지)",
+            "policy": "cost_fp1_fn3_min (팀 결정 — 기존 모델과 동일 비용행렬 유지)",
             "threshold": threshold_b,
             "fn_cost": FN_COST,
             "fp_cost": FP_COST,
-            "computed_on": "Validation (src.data.split_data), v2 저자의 recall_at_least_80(threshold=0.2078)과는 다름",
+            "source": "notebooks/modeling_v2/final_refit_outputs_roc_auc_v2/final_threshold_candidates.csv"
+                       " (v2 파이프라인의 독립 threshold-holdout 13,203행에서 계산됨)",
+            "note": "우리 Validation(src.data.split_data)에서 직접 재탐색을 시도했으나, 그 Validation의"
+                    " 89.83%가 v2 final refit 학습 데이터와 겹쳐(오염) 자체 재탐색을 폐기하고 이 값을 채택함."
+                    " v2 저자 본인의 최종 선택은 recall_at_least_80(threshold=0.2078145838)이었음.",
         }, ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
-    print(f"  저장 완료: 09_our_threshold_search.csv, 09_our_policy.json (threshold={threshold_b})")
+    print(f"  저장 완료: 09_adopted_policy.json (threshold={threshold_b})")
 
     sel_rate_a = float((proba_a >= threshold_a).mean())
     sel_rate_b = float((proba_b >= threshold_b).mean())
