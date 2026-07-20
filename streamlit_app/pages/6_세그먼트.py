@@ -1,74 +1,177 @@
-"""국가·성별·연령대·상품수별 성능 편차를 분해해 보여주는 페이지.
-홈에서 고른 모델(기존/v2) 기준으로 세그먼트 성능을 보여준다."""
-import sys
-from pathlib import Path
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+"""Step 3 — turn segment evidence into retention actions."""
 
+import numpy as np
 import pandas as pd
 import plotly.express as px
 import streamlit as st
 
-from common import render_model_toggle, round_bar_corners
-from src.paths import ARTIFACT_DIR
+from common import ARTIFACT_DIR, page_header, render_workflow
 
-V2_CMP_DIR = ARTIFACT_DIR / "v2_comparison"
-MODEL_NAME = {"v1": "기존(랜덤포레스트)", "v2": "v2(CatBoost+LightGBM+XGBoost)"}
 
-st.subheader("🧩 세그먼트별 모델 성능 — 어디가 취약한가")
-selected = render_model_toggle()
-st.markdown(
-    "전체 평균 지표(Recall·Precision 등) 뒤에 숨어있는 **세그먼트별 편차**를 확인합니다. "
-    "전체 Recall이 높아도, 특정 세그먼트에서는 훨씬 낮을 수 있습니다."
+page_header(
+    "CUSTOMER WORKFLOW · STEP 3",
+    "세그먼트 차이를 실행 전략으로 연결합니다",
+    "어느 집단의 이탈률이 높고 모델이 어디에서 놓치는지 확인한 뒤, 캠페인과 모니터링 방식을 구분합니다.",
+)
+render_workflow(3)
+
+comparison_dir = ARTIFACT_DIR / "v2_comparison"
+CONFIG = {
+    "연령대": {
+        "file": "segment_age_comparison.csv",
+        "column": "age_band",
+        "order": ["18-29", "30-39", "40-49", "50-59", "60+"],
+        "actions": [
+            ("50–59세", "실제 이탈률이 가장 높아 선제 상담과 유지 혜택 검토의 우선순위를 높입니다."),
+            ("18–29세", "Recall이 낮아 모델 알림만 의존하지 말고 불만 접수·활동 급감 같은 별도 신호를 함께 모니터링합니다."),
+            ("전 연령", "연령은 변경할 수 없는 특성이므로 차별 기준이 아니라 채널·시간대 선택에만 활용합니다."),
+        ],
+    },
+    "지역": {
+        "file": "segment_geography_comparison.csv",
+        "column": "Geography",
+        "order": ["France", "Germany", "Spain"],
+        "actions": [
+            ("Germany", "이탈률이 상대적으로 높아 수수료·금리·지점 및 디지털 채널 경험을 별도로 조사합니다."),
+            ("France·Spain", "낮은 평균 이탈률만 믿지 말고 확률 상위 고객은 동일한 개별 진단 절차를 적용합니다."),
+            ("공정성", "지역을 서비스 거절이나 불이익 기준으로 사용하지 않고 경험 개선 단위로만 활용합니다."),
+        ],
+    },
+    "이용상품 수": {
+        "file": "segment_products_comparison.csv",
+        "column": "NumOfProducts",
+        "order": [1, 2, 3, 4],
+        "actions": [
+            ("3–4개 상품", "이탈률이 매우 높지만 표본이 작습니다. 상품 중복·관리 불편·수수료 부담을 우선 인터뷰합니다."),
+            ("1개 상품", "관계가 얕거나 단일 상품 불만이 있는지 확인하되 무리한 교차판매는 피합니다."),
+            ("2개 상품", "평균 이탈률은 낮지만 개인 예측확률이 기준을 넘으면 예외 없이 진단합니다."),
+        ],
+    },
+    "성별": {
+        "file": "segment_gender_comparison.csv",
+        "column": "Gender",
+        "order": ["Female", "Male"],
+        "actions": [
+            ("성능 격차", "Recall·Precision 차이를 정기적으로 확인해 한 집단에서 알림이 과도하거나 부족하지 않은지 점검합니다."),
+            ("운영 원칙", "성별을 차등 혜택이나 서비스 거절 기준으로 사용하지 않습니다."),
+            ("원인 조사", "차이가 지속되면 상품 구성·채널 이용·데이터 생성 과정의 구조적 차이를 조사합니다."),
+        ],
+    },
+}
+
+choice = st.selectbox("분석할 세그먼트", list(CONFIG))
+config = CONFIG[choice]
+frame = pd.read_csv(comparison_dir / config["file"])
+frame = frame[frame["모델"].str.startswith("v2")].reset_index(drop=True)
+segment_col = config["column"]
+
+# The source artifact stores rates. Reconstruct integer confusion counts so the
+# three bars share the same unit and can be compared directly.
+frame["실제 이탈자 수"] = np.rint(frame["표본수"] * frame["실제이탈률"]).astype(int)
+frame["탐지한 이탈자 수"] = np.rint(
+    frame["실제 이탈자 수"] * frame["Recall"]
+).astype(int)
+frame["이탈 예측자 수"] = np.where(
+    frame["Precision"].gt(0),
+    np.rint(frame["탐지한 이탈자 수"] / frame["Precision"]),
+    0,
+).astype(int)
+frame["놓친 이탈자 수"] = (
+    frame["실제 이탈자 수"] - frame["탐지한 이탈자 수"]
+).clip(lower=0)
+
+most_churn = frame.loc[frame["실제 이탈자 수"].idxmax()]
+most_detected = frame.loc[frame["탐지한 이탈자 수"].idxmax()]
+most_missed = frame.loc[frame["놓친 이탈자 수"].idxmax()]
+
+m1, m2, m3 = st.columns(3)
+m1.metric(
+    "실제 이탈자 최다 집단",
+    str(most_churn[segment_col]),
+    f"{int(most_churn['실제 이탈자 수']):,}명",
+)
+m2.metric(
+    "탐지 이탈자 최다 집단",
+    str(most_detected[segment_col]),
+    f"{int(most_detected['탐지한 이탈자 수']):,}명",
+)
+m3.metric(
+    "놓친 이탈자 최다 집단",
+    str(most_missed[segment_col]),
+    f"{int(most_missed['놓친 이탈자 수']):,}명",
+    delta_color="inverse",
 )
 
-
-@st.cache_data
-def load_segments():
-    return {
-        "국가별": pd.read_csv(V2_CMP_DIR / "segment_geography_comparison.csv"),
-        "성별": pd.read_csv(V2_CMP_DIR / "segment_gender_comparison.csv"),
-        "연령대별": pd.read_csv(V2_CMP_DIR / "segment_age_comparison.csv"),
-        "상품수별": pd.read_csv(V2_CMP_DIR / "segment_products_comparison.csv"),
-    }
-
-
-segments = load_segments()
-seg_choice = st.selectbox("세그먼트 기준 선택", list(segments.keys()))
-seg_df_all = segments[seg_choice]
-seg_df = seg_df_all[seg_df_all["모델"] == MODEL_NAME[selected]].drop(columns=["모델"]).reset_index(drop=True)
-seg_col = seg_df.columns[0]
-
-c1, c2 = st.columns(2)
-with c1:
-    st.markdown(f"#### {seg_choice} Recall 비교")
-    fig_r = px.bar(seg_df, x=seg_col, y="Recall", text_auto=".2f",
-                   color="Recall", color_continuous_scale="RdYlGn", range_color=[0, 1])
-    fig_r.update_layout(height=380, coloraxis_showscale=False)
-    round_bar_corners(fig_r)
-    st.plotly_chart(fig_r, use_container_width=True)
-
-with c2:
-    st.markdown(f"#### {seg_choice} 실제 이탈률 vs 표본수")
-    fig_n = px.bar(seg_df, x=seg_col, y="실제이탈률", text_auto=".2f",
-                   hover_data={"표본수": True})
-    fig_n.update_layout(height=380)
-    round_bar_corners(fig_n)
-    st.plotly_chart(fig_n, use_container_width=True)
-
-st.markdown("#### 📋 상세 수치표")
-st.dataframe(
-    seg_df.style.format({
-        "실제이탈률": "{:.1%}", "Recall": "{:.1%}", "Precision": "{:.1%}",
-        "F1": "{:.3f}", "Accuracy": "{:.1%}", "표본수": "{:,.0f}",
-    }).background_gradient(subset=["Recall"], cmap="RdYlGn", vmin=0, vmax=1),
-    use_container_width=True, hide_index=True,
+st.markdown("#### 실제 이탈자와 모델 탐지 결과 · 고객 수")
+plot = frame.melt(
+    id_vars=[segment_col, "표본수"],
+    value_vars=["실제 이탈자 수", "탐지한 이탈자 수", "이탈 예측자 수"],
+    var_name="구분",
+    value_name="고객 수",
+)
+figure = px.bar(
+    plot,
+    x=segment_col,
+    y="고객 수",
+    color="구분",
+    barmode="group",
+    category_orders={segment_col: config["order"]},
+    color_discrete_map={
+        "실제 이탈자 수": "#d98e4e",
+        "탐지한 이탈자 수": "#287a70",
+        "이탈 예측자 수": "#6d78a8",
+    },
+    labels={segment_col: choice, "고객 수": "고객 수(명)"},
+    text_auto=",.0f",
+)
+figure.update_yaxes(tickformat=",")
+figure.update_layout(height=410, legend_title_text="", margin=dict(t=10))
+st.plotly_chart(figure, width="stretch")
+st.info(
+    "실제 이탈자 수는 관측된 이탈 고객, 탐지한 이탈자 수는 그중 모델이 잡은 고객(TP), "
+    "이탈 예측자 수는 모델이 관리 대상으로 분류한 전체 고객(TP+FP)입니다."
 )
 
-weakest = seg_df.loc[seg_df["Recall"].idxmin()]
-st.error(
-    f"🚨 **가장 취약한 세그먼트**: `{seg_col}={weakest[seg_col]}` — "
-    f"Recall {weakest['Recall']*100:.1f}% (표본 {int(weakest['표본수']):,}건 중 "
-    f"실제 이탈자의 {weakest['Recall']*100:.0f}%만 잡아냄). "
-    "전체 평균 지표만으로는 이 격차가 드러나지 않으므로, 실무 적용 시 이 세그먼트에 대한 "
-    "별도 보완(추가 Feature, 세그먼트별 threshold 등)을 검토할 필요가 있습니다."
+st.markdown("#### 분석 결과에 따른 실행 제안")
+for title, description in config["actions"]:
+    st.markdown(f"- **{title}** · {description}")
+
+with st.expander("세그먼트별 상세 수치"):
+    detail = frame[
+        [
+            segment_col,
+            "표본수",
+            "실제 이탈자 수",
+            "탐지한 이탈자 수",
+            "놓친 이탈자 수",
+            "이탈 예측자 수",
+            "실제이탈률",
+            "Recall",
+            "Precision",
+            "F1",
+            "Accuracy",
+        ]
+    ]
+    st.dataframe(
+        detail.style.format(
+            {
+                "표본수": "{:,.0f}",
+                "실제 이탈자 수": "{:,.0f}",
+                "탐지한 이탈자 수": "{:,.0f}",
+                "놓친 이탈자 수": "{:,.0f}",
+                "이탈 예측자 수": "{:,.0f}",
+                "실제이탈률": "{:.1%}",
+                "Recall": "{:.1%}",
+                "Precision": "{:.1%}",
+                "F1": "{:.3f}",
+                "Accuracy": "{:.1%}",
+            }
+        ),
+        width="stretch",
+        hide_index=True,
+    )
+
+st.caption(
+    "세그먼트 수치는 sealed Test에서 확인한 진단 결과입니다. 집단 차이는 원인 자체가 아니며, "
+    "캠페인 설계와 공정성 점검을 위한 신호로 사용합니다."
 )

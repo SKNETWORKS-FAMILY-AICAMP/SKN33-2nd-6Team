@@ -1,5 +1,7 @@
-"""프로젝트 공통 경로 상수."""
+"""Project-wide paths."""
+
 from pathlib import Path
+
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -12,4 +14,5 @@ MODEL_V2_PATH = MODEL_DIR / "v2" / "churn_pipeline_v2.joblib"
 
 ARTIFACT_DIR = ROOT / "artifacts"
 V2_OWN_DIR = ARTIFACT_DIR / "v2_own"
+V2_SHAP_DIR = ARTIFACT_DIR / "v2_shap"
 V2_SCRIPTS_DIR = ROOT / "notebooks" / "modeling_v2"
