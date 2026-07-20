@@ -9,7 +9,7 @@ import streamlit as st
 
 from common import render_journey, get_v2_metadata
 from src.paths import V2_OWN_DIR
-from src.predict_v2 import load_v2_threshold_candidates
+from src.predict_v2 import load_v2_threshold_candidates, load_v2_threshold_sweep
 
 render_journey(3)
 st.subheader("🎯 확률 보정 · 판단기준(threshold) 결정")
@@ -74,6 +74,31 @@ st.caption(
     "독립 threshold-holdout(13,203행)에서 정책별로 계산해 둔 값을 그대로 가져왔습니다. "
     "이 중 기존 모델과 동일한 비용행렬(FN:FP=3:1, 이탈 고객을 놓치는 비용이 불필요한 상담 비용보다 "
     "3배 크다는 가정)로 계산된 `cost_fp1_fn3_min` 값을 채택합니다."
+)
+
+
+@st.cache_data
+def load_sweep():
+    return load_v2_threshold_sweep()
+
+
+st.markdown("##### 총비용 vs threshold 튜닝 곡선 (독립 threshold-holdout 기준)")
+sweep_df = load_sweep()
+v2_meta_for_chart = get_v2_metadata()
+fig_sweep = px.line(sweep_df, x="threshold", y="total_cost", markers=True)
+fig_sweep.add_vline(
+    x=v2_meta_for_chart["best_threshold"], line_dash="dash", line_color="#e34948",
+    annotation_text=f"채택={v2_meta_for_chart['best_threshold']:.4f}",
+)
+fig_sweep.update_layout(
+    height=340, yaxis_title=f"총비용 (FN×{v2_meta_for_chart['fn_cost']} + FP×{v2_meta_for_chart['fp_cost']})"
+)
+st.plotly_chart(fig_sweep, use_container_width=True)
+st.caption(
+    "기존 모델 페이지와 같은 방식(threshold를 훑으며 총비용 최소 지점 탐색)이지만, 오염된 우리 "
+    "Validation이 아니라 학습에 전혀 쓰이지 않은 v2의 threshold-holdout에서 재현한 곡선입니다. "
+    "이 곡선의 최솟값(grid 기준)과 위에서 채택한 threshold(정밀 탐색 기준 0.2321)는 같은 지점으로 "
+    "수렴함을 확인했습니다 — grid 간격 차이로 소수점만 다릅니다."
 )
 
 

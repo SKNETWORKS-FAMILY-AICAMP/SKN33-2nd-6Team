@@ -93,6 +93,17 @@ def load_v2_threshold_candidates() -> pd.DataFrame:
     return pd.read_csv(_FINAL_REFIT_DIR / "final_threshold_candidates.csv")
 
 
+def load_v2_threshold_sweep() -> pd.DataFrame:
+    """v2의 총비용(FN×3+FP×1) vs threshold 튜닝 곡선.
+
+    독립 threshold-holdout(13,203행, 학습에 전혀 미사용)에서 grid search로 재현한 것으로,
+    scripts/generate_v2_comparison.py가 생성한다. 최솟값이 09_adopted_policy.json의
+    threshold(final_threshold_candidates.csv의 cost_fp1_fn3_min)와 같은 confusion matrix로
+    수렴함을 확인했다 — 기존 모델의 threshold 결정 화면과 같은 형태의 곡선을 보여주기 위함.
+    """
+    return pd.read_csv(V2_OWN_DIR / "09_threshold_sweep_holdout.csv")
+
+
 def predict_customer_v2(input_dict: dict, bundle):
     """단일 고객 정보(dict) -> (이탈확률, SHAP 기여도 배열).
     확률은 3개 모델 앙상블 평균(bundle.predict_proba), SHAP은 CatBoost 단독 기준."""

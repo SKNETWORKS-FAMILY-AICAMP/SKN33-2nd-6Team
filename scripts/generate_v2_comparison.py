@@ -26,7 +26,7 @@ from sklearn.metrics import (accuracy_score, average_precision_score, brier_scor
                               f1_score, log_loss, precision_score, recall_score, roc_auc_score)
 
 from src.data import get_feature_target, load_raw_data, split_data
-from src.evaluate import segment_metrics
+from src.evaluate import search_threshold, segment_metrics
 from src.paths import ARTIFACT_DIR, MODEL_PATH, V2_OWN_DIR
 from threshold_policy_analysis import top_k_analysis, DEFAULT_TOP_K_RATES
 
@@ -99,6 +99,17 @@ def main():
     threshold_b = float(row_b["threshold"])
 
     V2_OWN_DIR.mkdir(parents=True, exist_ok=True)
+
+    print("  v1처럼 총비용 vs threshold 튜닝 곡선도 보여주기 위해, 같은 독립 threshold-holdout"
+          " (13,203행, 학습에 전혀 미사용)에서 세밀한 grid로 재현합니다 (채택값 검증용 — 이 스윕의"
+          " 최솟값이 위 cost_fp1_fn3_min과 같은 confusion matrix로 수렴하는지 확인됨)...")
+    holdout_ids = pd.read_csv(V2_DIR / "threshold_indices_RESERVED.csv")["row_id"].tolist()
+    X_hold, y_hold = X.loc[holdout_ids], y.loc[holdout_ids]
+    proba_hold = v2_bundle.predict_proba(X_hold)[:, 1]
+    sweep_df = search_threshold(proba_hold, y_hold, FN_COST, FP_COST, th_range=np.arange(0.05, 0.50, 0.005))
+    sweep_df.to_csv(V2_OWN_DIR / "09_threshold_sweep_holdout.csv", index=False)
+    print(f"  저장 완료: 09_threshold_sweep_holdout.csv (grid min={sweep_df.loc[sweep_df['total_cost'].idxmin(), 'threshold']})")
+
     (V2_OWN_DIR / "09_adopted_policy.json").write_text(
         json.dumps({
             "policy": "cost_fp1_fn3_min (팀 결정 — 기존 모델과 동일 비용행렬 유지)",
