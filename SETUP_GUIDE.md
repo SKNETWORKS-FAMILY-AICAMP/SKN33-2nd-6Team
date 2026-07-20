@@ -55,7 +55,7 @@ v2는 팀원이 별도 노트북 파이프라인(`notebooks/modeling_v2/01~08`, 
         └── churn_pipeline_v2.joblib   ← 여기에 위치
 ```
 
-v2를 직접 재현하고 싶다면 `notebooks/modeling_v2/README.md`와 01~08 노트북을 순서대로 실행하면 되지만, Optuna 튜닝 단계가 포함돼 있어 시간이 꽤 걸립니다. 특별한 이유가 없다면 공유받은 파일을 쓰는 걸 권장합니다.
+v2를 직접 재현하고 싶다면 `pip install -r notebooks/modeling_v2/requirements.txt`(optuna 등 v2 전용 패키지, 루트 `requirements.txt`에는 없음)로 의존성을 먼저 설치한 뒤 `notebooks/modeling_v2/README.md`와 01~08 노트북을 순서대로 실행하면 되지만, Optuna 튜닝 단계가 포함돼 있어 시간이 꽤 걸립니다. 특별한 이유가 없다면 공유받은 파일을 쓰는 걸 권장합니다.
 
 ### 2-2. 기존 모델(랜덤포레스트) — 직접 학습 또는 공유받기
 
@@ -84,7 +84,8 @@ streamlit run streamlit_app/app.py
 | `FileNotFoundError: models/churn_pipeline.joblib` | 기존 모델을 아직 준비 안 함 | 위 "2-2" 단계(직접 학습 또는 공유받기) 진행 |
 | `FileNotFoundError: models/v2/churn_pipeline_v2.joblib` | v2 모델을 아직 준비 안 함 | 위 "2-1" — 디스코드에서 파일 받아 `models/v2/`에 위치 |
 | `ModuleNotFoundError: No module named 'probability_calibration'` | v2 모델(`CalibratedEnsembleBundle`)을 언피클할 때 클래스 정의 폴더가 `sys.path`에 없음 | `src/predict_v2.py`가 자동으로 `notebooks/modeling_v2`를 경로에 추가하니, 저장소 구조를 그대로 유지했는지(폴더 이동·삭제 없는지) 확인 |
-| `ModuleNotFoundError: No module named 'catboost'` 또는 `'optuna'` | v2 관련 패키지 미설치 | `pip install -r requirements.txt` 재실행(catboost 포함). optuna는 v2 재학습(노트북 05단계)에만 필요, 앱 실행엔 불필요 |
+| `ModuleNotFoundError: No module named 'catboost'` | catboost 미설치 | `pip install -r requirements.txt` 재실행 (앱 실행·`generate_v2_comparison.py`에 필요, 이미 포함되어 있음) |
+| `ModuleNotFoundError: No module named 'optuna'` | optuna 미설치 | **루트 `requirements.txt`에는 optuna가 없습니다.** v2 재학습(노트북 05단계)에서만 필요하며, `pip install -r notebooks/modeling_v2/requirements.txt`로 설치하세요(앱 실행에는 불필요) |
 | `ModuleNotFoundError: No module named 'src'` | 프로젝트 루트가 아닌 다른 경로에서 실행 | `streamlit run streamlit_app/app.py`는 반드시 저장소 루트에서 실행 |
 | `code() takes at most N arguments` (pickle 로드 에러) | 모델을 만든 Python 버전과 지금 실행 중인 Python 버전이 다름(예: 3.11에서 만든 pkl을 3.9에서 로드) | 모델을 학습한 것과 같은 Python 버전(3.11+)으로 실행. 기존 모델이면 2-2로 직접 재학습 |
 | `XGBoostError: input stream corrupted` | 모델을 만든 환경과 로컬 xgboost 버전 불일치 | 기존 모델이면 `models/churn_pipeline.joblib` 삭제 후 재학습. v2는 디스코드에서 파일 다시 받기 |
@@ -97,4 +98,4 @@ streamlit run streamlit_app/app.py
 
 **기존 모델**: 코드나 데이터를 수정한 뒤 `python -m src.train_ml`을 다시 실행해 `models/churn_pipeline.joblib`과 `artifacts/*.csv`를 최신 상태로 갱신하세요. `artifacts/*.csv`는 저장소에 커밋되므로 갱신했다면 함께 PR에 포함하세요(`models/`는 `.gitignore` 대상이라 커밋되지 않습니다).
 
-**v2 모델**: 재학습은 `notebooks/modeling_v2/` 안의 01~08 노트북을 순서대로 실행해야 합니다(팀원 개인 파이프라인). 재학습 후 `models/v2/churn_pipeline_v2.joblib`을 다시 팀에 공유하고, `python scripts/generate_v2_comparison.py`도 재실행해 `artifacts/v2_own/`·`artifacts/v2_comparison/`의 비교 수치를 최신화한 뒤 PR에 포함하세요.
+**v2 모델**: 먼저 `pip install -r notebooks/modeling_v2/requirements.txt`로 optuna 등 v2 전용 패키지를 설치한 뒤(루트 `requirements.txt`에는 포함되어 있지 않습니다), `notebooks/modeling_v2/` 안의 01~08 노트북을 순서대로 실행해야 합니다(팀원 개인 파이프라인). 재학습 후 `models/v2/churn_pipeline_v2.joblib`을 다시 팀에 공유하고, `python scripts/generate_v2_comparison.py`도 재실행해 `artifacts/v2_own/`·`artifacts/v2_comparison/`의 비교 수치를 최신화한 뒤 PR에 포함하세요.
