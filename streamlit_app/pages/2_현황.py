@@ -1,191 +1,135 @@
-"""전체 고객의 이탈 현황과 전역 SHAP 변수 중요도를 보여주는 대시보드 페이지."""
-import sys
-from pathlib import Path
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+"""Step 1 — prioritize customers for retention outreach."""
 
-import numpy as np
-import pandas as pd
-import plotly.express as px
 import streamlit as st
 
-from common import get_artifact, get_raw_data, get_v2_artifact, get_selected_model, render_model_toggle
-from src.features import clean_feature_label
-from src.predict import get_positive_class_shap
-from src.predict_v2 import get_catboost_shap
-
-artifact = get_artifact()
-raw_df = get_raw_data()
-feature_cols = artifact["feature_cols"]
-
-NAVY = "#14213D"
-BLUE = "#2F6FED"
-TEAL = "#18A999"
-AMBER = "#F4A261"
-CORAL = "#E76F51"
-MUTED_BLUE = "#8EACF4"
-PALE_BLUE = "#DCE7FB"
-GRID = "#E9EEF5"
-CHART_COLORS = [BLUE, TEAL, MUTED_BLUE, AMBER, CORAL]
-RISK_SCALE = [(0.0, "#DCE7FB"), (0.5, "#F4A261"), (1.0, CORAL)]
+from common import (
+    format_probability,
+    get_scored_customers,
+    get_v2_artifact,
+    get_v2_metadata,
+    page_header,
+    render_workflow,
+)
 
 
-def polish_chart(fig, height=350, percent_axis=False):
-    """현황 페이지의 Plotly 차트를 대시보드 디자인 시스템에 맞춘다."""
-    fig.update_layout(
-        height=height,
-        paper_bgcolor="rgba(0,0,0,0)",
-        plot_bgcolor="rgba(0,0,0,0)",
-        font=dict(family="Pretendard, Noto Sans KR, sans-serif", color="#475467", size=12),
-        margin=dict(l=18, r=18, t=22, b=18),
-        hoverlabel=dict(bgcolor=NAVY, bordercolor=NAVY, font_color="white"),
-        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+page_header(
+    "CUSTOMER WORKFLOW · STEP 1",
+    "먼저 관리할 고객을 선별합니다",
+    "v2 예측확률과 운영 기준을 이용해 상담 자원을 어디에 먼저 배정할지 결정합니다.",
+)
+render_workflow(1)
+
+with st.spinner("전체 고객의 v2 이탈확률을 계산하고 있습니다. 첫 실행에만 잠시 걸립니다."):
+    scored = get_scored_customers()
+
+threshold = float(get_v2_metadata()["best_threshold"])
+targets = scored[scored["management_target"]]
+
+k1, k2, k3 = st.columns(3)
+k1.metric("우선 관리 대상", f"{len(targets):,}명")
+k2.metric("전체 고객 중 비율", format_probability(len(targets) / len(scored)))
+k3.metric("운영 기준", format_probability(threshold), help="FN:FP 비용을 3:1로 둔 threshold")
+
+st.markdown(
+    "현재 목록은 **예측확률이 높은 순서**입니다. ‘권장 시작 액션’은 모델이 증명한 인과효과가 아니라, "
+    "상위 SHAP 피처와 고객 상태를 상담 업무로 번역한 확인 항목입니다."
+)
+
+with st.expander("목록 필터", expanded=False):
+    f1, f2, f3, f4 = st.columns(4)
+    with f1:
+        target_only = st.toggle("우선 관리 대상만", value=True)
+    with f2:
+        geography = st.multiselect(
+            "지역", sorted(scored["Geography"].dropna().unique())
+        )
+    with f3:
+        activity = st.selectbox("활성 상태", ["전체", "비활성", "활성"])
+    with f4:
+        age_range = st.slider(
+            "연령", int(scored["Age"].min()), int(scored["Age"].max()), (18, 92)
+        )
+
+filtered = scored.copy()
+if target_only:
+    filtered = filtered[filtered["management_target"]]
+if geography:
+    filtered = filtered[filtered["Geography"].isin(geography)]
+if activity != "전체":
+    filtered = filtered[filtered["activity_label"].eq(activity)]
+filtered = filtered[filtered["Age"].between(age_range[0], age_range[1])]
+filtered = filtered.sort_values("predicted_probability", ascending=False)
+
+st.markdown(f"#### 관리 목록 · {len(filtered):,}명")
+row_count = st.select_slider("표시 인원", options=[20, 30, 50, 100], value=30)
+display = filtered.head(row_count).copy()
+display = display[
+    [
+        "id",
+        "Geography",
+        "Age",
+        "NumOfProducts",
+        "activity_label",
+        "predicted_probability",
+        "risk_percentile",
+        "priority_action",
+    ]
+].rename(
+    columns={
+        "id": "고객 ID",
+        "Geography": "지역",
+        "Age": "연령",
+        "NumOfProducts": "상품 수",
+        "activity_label": "활성 상태",
+        "predicted_probability": "이탈확률",
+        "risk_percentile": "위험 백분위",
+        "priority_action": "권장 시작 액션",
+    }
+)
+display["이탈확률"] = display["이탈확률"] * 100
+
+st.dataframe(
+    display,
+    width="stretch",
+    hide_index=True,
+    column_config={
+        "이탈확률": st.column_config.ProgressColumn(
+            "이탈확률", min_value=0.0, max_value=100.0, format="%.1f%%"
+        ),
+        "위험 백분위": st.column_config.NumberColumn(format="%.1f%%"),
+    },
+)
+
+if display.empty:
+    st.info("현재 필터에 해당하는 고객이 없습니다.")
+else:
+    st.markdown("#### 한 명을 선택해 원인을 확인하세요")
+    options = display["고객 ID"].astype(int).tolist()
+    selected_id = st.selectbox(
+        "상세 진단 고객",
+        options,
+        format_func=lambda customer_id: (
+            f"고객 {customer_id} · "
+            f"예측 이탈확률 {format_probability(float(scored.loc[scored['id'].eq(customer_id), 'predicted_probability'].iloc[0]))}"
+        ),
     )
-    fig.update_xaxes(showgrid=False, linecolor=GRID, tickfont_color="#667085", title_font_color="#667085")
-    fig.update_yaxes(
-        showgrid=True,
-        gridcolor=GRID,
-        gridwidth=1,
-        zeroline=False,
-        tickfont_color="#667085",
-        title_font_color="#667085",
-        ticksuffix="%" if percent_axis else None,
+    if st.button("선택 고객 상세 진단", type="primary", width="stretch"):
+        selected_id = int(selected_id)
+        selected_row = scored.loc[scored["id"].eq(selected_id)].iloc[0]
+        feature_names = list(get_v2_artifact().feature_names)
+        customer = {feature: selected_row[feature] for feature in feature_names}
+        st.session_state["diagnosis_customer_id"] = selected_id
+        st.session_state["diagnosis_customer_id_widget"] = selected_id
+        st.session_state["diagnosis_request"] = {
+            "mode": "existing",
+            "customer_id": selected_id,
+            "customer": customer,
+        }
+        st.switch_page("pages/1_개별진단.py")
+
+with st.expander("목록 활용 시 주의사항"):
+    st.markdown(
+        "- 고객 ID는 화면 연결을 위한 식별자이며 모델 입력에는 사용하지 않습니다.\n"
+        "- 이 데모 목록은 학습용 합성 데이터입니다. 실제 캠페인 성과로 해석하지 않습니다.\n"
+        "- 성별·연령·지역은 불이익 제공 기준이 아니라 설명과 공정성 모니터링에만 사용해야 합니다."
     )
-    for trace in fig.data:
-        if trace.type == "bar":
-            trace.update(marker_line_width=0, marker_cornerradius=6, textposition="outside", cliponaxis=False)
-    return fig
-
-
-def highlight_highest(fig, values):
-    """비교군 중 이탈률이 가장 높은 막대 하나만 강조한다."""
-    values = list(values)
-    highest = max(range(len(values)), key=values.__getitem__)
-    colors = [PALE_BLUE] * len(values)
-    colors[highest] = CORAL
-    fig.update_traces(marker_color=colors)
-    return fig
-
-st.subheader("📊 고객 전체 이탈 현황")
-selected = render_model_toggle()
-
-total = len(raw_df)
-exited = (raw_df["Exited"] == 1).sum()
-rate = exited / total * 100
-
-m1, m2, m3 = st.columns(3)
-m1.metric("전체 고객 수", f"{total:,}명")
-m2.metric("이탈 고객 수", f"{exited:,}명")
-m3.metric("전체 이탈률", f"{rate:.1f}%")
-
-st.divider()
-c1, c2 = st.columns(2)
-with c1:
-    st.markdown("#### 국가별 이탈률")
-    geo = raw_df.groupby("Geography")["Exited"].mean().mul(100).reset_index()
-    geo.columns = ["국가", "이탈률(%)"]
-    fig1 = px.bar(geo, x="국가", y="이탈률(%)", text_auto=".1f")
-    highlight_highest(fig1, geo["이탈률(%)"])
-    polish_chart(fig1, percent_axis=True).update_layout(showlegend=False)
-    st.plotly_chart(fig1, use_container_width=True)
-
-with c2:
-    st.markdown("#### 성별 이탈률")
-    gen = raw_df.groupby("Gender")["Exited"].mean().mul(100).reset_index()
-    gen.columns = ["성별", "이탈률(%)"]
-    fig2 = px.bar(gen, x="성별", y="이탈률(%)", text_auto=".1f")
-    highlight_highest(fig2, gen["이탈률(%)"])
-    polish_chart(fig2, percent_axis=True).update_layout(showlegend=False)
-    st.plotly_chart(fig2, use_container_width=True)
-
-c3, c4 = st.columns(2)
-with c3:
-    st.markdown("#### 이용 상품 수별 이탈률")
-    prod = raw_df.groupby("NumOfProducts")["Exited"].mean().mul(100).reset_index()
-    prod.columns = ["상품수", "이탈률(%)"]
-    fig3 = px.bar(prod, x="상품수", y="이탈률(%)", text_auto=".1f")
-    highlight_highest(fig3, prod["이탈률(%)"])
-    polish_chart(fig3, percent_axis=True)
-    st.plotly_chart(fig3, use_container_width=True)
-
-with c4:
-    st.markdown("#### 활동 회원 여부별 이탈률")
-    act = raw_df.groupby("IsActiveMember")["Exited"].mean().mul(100).reset_index()
-    act["IsActiveMember"] = act["IsActiveMember"].map({1: "활동", 0: "비활동"})
-    act.columns = ["활동여부", "이탈률(%)"]
-    fig4 = px.bar(act, x="활동여부", y="이탈률(%)", text_auto=".1f")
-    highlight_highest(fig4, act["이탈률(%)"])
-    polish_chart(fig4, percent_axis=True).update_layout(showlegend=False)
-    st.plotly_chart(fig4, use_container_width=True)
-
-st.divider()
-c5, c6 = st.columns(2)
-with c5:
-    st.markdown("#### 연령대별 이탈률")
-    raw_df["age_band"] = pd.cut(raw_df["Age"], bins=[17, 29, 39, 49, 59, 92],
-                                 labels=["18-29", "30-39", "40-49", "50-59", "60+"])
-    age_band = raw_df.groupby("age_band", observed=True)["Exited"].mean().mul(100).reset_index()
-    age_band.columns = ["연령대", "이탈률(%)"]
-    fig5 = px.bar(age_band, x="연령대", y="이탈률(%)", text_auto=".1f")
-    highlight_highest(fig5, age_band["이탈률(%)"])
-    polish_chart(fig5, percent_axis=True)
-    st.plotly_chart(fig5, use_container_width=True)
-
-with c6:
-    st.markdown("#### 신용카드 보유 여부별 이탈률")
-    card = raw_df.groupby("HasCrCard")["Exited"].mean().mul(100).reset_index()
-    card["HasCrCard"] = card["HasCrCard"].map({1: "보유", 0: "미보유"})
-    card.columns = ["카드보유", "이탈률(%)"]
-    fig6 = px.bar(card, x="카드보유", y="이탈률(%)", text_auto=".1f")
-    highlight_highest(fig6, card["이탈률(%)"])
-    polish_chart(fig6, percent_axis=True).update_layout(showlegend=False)
-    st.plotly_chart(fig6, use_container_width=True)
-
-st.divider()
-c7, c8 = st.columns(2)
-with c7:
-    st.markdown("#### 계좌 잔액 분포 (이탈 vs 유지)")
-    fig7 = px.box(raw_df, x="Exited", y="Balance", color="Exited",
-                  color_discrete_map={1: CORAL, 0: PALE_BLUE},
-                  labels={"Exited": "이탈 여부(1=이탈)", "Balance": "계좌잔액"})
-    polish_chart(fig7, height=380).update_layout(showlegend=False)
-    fig7.update_traces(line_width=2, marker_size=4, opacity=0.82)
-    st.plotly_chart(fig7, use_container_width=True)
-
-with c8:
-    st.markdown("#### 신용점수 분포 (이탈 vs 유지)")
-    fig8 = px.box(raw_df, x="Exited", y="CreditScore", color="Exited",
-                  color_discrete_map={1: CORAL, 0: PALE_BLUE},
-                  labels={"Exited": "이탈 여부(1=이탈)", "CreditScore": "신용점수"})
-    polish_chart(fig8, height=380).update_layout(showlegend=False)
-    fig8.update_traces(line_width=2, marker_size=4, opacity=0.82)
-    st.plotly_chart(fig8, use_container_width=True)
-
-st.divider()
-st.markdown("#### 🔬 전역 SHAP 변수 중요도 (샘플 150건 기준, 속도 최적화)")
-
-
-@st.cache_data
-def global_shap_importance(model_choice):
-    sample = raw_df.drop(columns=["id", "CustomerId", "Surname", "Exited", "age_band"], errors="ignore")
-    sample = sample.sample(n=150, random_state=42)
-    if model_choice == "v2":
-        v2_bundle = get_v2_artifact()
-        sv = get_catboost_shap(sample[feature_cols], v2_bundle)
-        names = list(v2_bundle.feature_names)
-    else:
-        X_t = artifact["preprocessor"].transform(sample[feature_cols])
-        sv = get_positive_class_shap(artifact["explainer"].shap_values(X_t))
-        names = artifact["feature_names"]
-    mean_abs = np.abs(sv).mean(axis=0)
-    imp = pd.DataFrame({"feature": names, "importance": mean_abs}).sort_values("importance", ascending=False).head(12)
-    imp["label"] = imp["feature"].apply(clean_feature_label)
-    return imp
-
-
-with st.spinner("SHAP 중요도 계산 중입니다 (첫 로딩에 수 초 걸릴 수 있어요, 이후엔 캐시로 즉시 표시)..."):
-    imp = global_shap_importance(selected)
-fig9 = px.bar(imp.sort_values("importance"), x="importance", y="label", orientation="h",
-              labels={"importance": "평균 |SHAP| 값", "label": ""},
-              color="importance", color_continuous_scale=[(0, "#DCE7FB"), (1, BLUE)])
-polish_chart(fig9, height=450).update_layout(coloraxis_showscale=False)
-st.plotly_chart(fig9, use_container_width=True)
