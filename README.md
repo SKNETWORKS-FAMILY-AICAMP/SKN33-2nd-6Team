@@ -12,8 +12,9 @@
 | 팀 구성 | 4명 |
 | 분석 단위 | 고객 1명 = 1행 |
 | Target | `Exited` — 1=계좌를 폐쇄(이탈)한 고객, 0=계속 거래 중인 고객 |
-| 주요 평가 지표 | Validation F1(모델 선정) · 비용행렬(FN:FP=3:1) 기반 총비용(threshold 결정) · Brier Score(확률보정 검증) |
-| 서비스 형태 | 저장된 모델을 이용한 Streamlit 예측 서비스 |
+| 주요 평가 지표 | Validation F1(1차 모델 선정) · 비용행렬(FN:FP=3:1) 기반 총비용(threshold 결정) · Brier Score(확률보정 검증) |
+| 최종 모델 | **CatBoost+LightGBM+XGBoost 동일가중 앙상블 (v2)** — 팀원이 데이터 누수 방지 절차로 독립 재검증한 결과 채택. 초기 랜덤포레스트(v1)는 홈 화면 토글로 계속 비교 가능 (§5.7) |
+| 서비스 형태 | 저장된 모델을 이용한 Streamlit 예측 서비스 (모델 선택 토글 지원) |
 
 ## 1. 프로젝트 배경
 
@@ -195,6 +196,8 @@ flowchart LR
 
 > DummyClassifier 기준선은 이번 파이프라인에 포함되어 있지 않습니다. 추가하려면 `src/train_ml.py`의 `get_search_spaces()`에 `sklearn.dummy.DummyClassifier`를 등록하면 됩니다.
 
+> **읽기 전 참고**: 아래 5.4~5.6은 프로젝트 초기 파이프라인(v1)의 1차 비교 기록입니다. 이후 팀원이 데이터 누수 방지 절차로 전체 파이프라인을 독립 재검증했고(v2), 최종 채택 모델이 바뀌었습니다 — v1이 "틀렸다"기보다는 더 엄격한 검증 절차를 거친 v2로 교체된 것입니다. v1 vs v2 최종 비교는 **§5.7**을 참고하세요.
+
 ### 5.4 모델 비교 (Validation, `artifacts/model_comparison.csv`)
 
 | 모델 | 주요 설정 | Accuracy | Precision | Recall | F1 | ROC-AUC | 결정 |
@@ -230,21 +233,46 @@ flowchart LR
 
 보정 전 Brier Score는 0.131이었고, `CalibratedClassifierCV(method="isotonic")` 적용 후 0.101로 23% 개선되었습니다 — 판별력(F1·Recall)은 유지한 채 확률 자체의 신뢰도만 끌어올린 결과입니다. 자세한 Confusion Matrix는 Streamlit 앱의 "모델비교"·"임계값보정" 페이지에서 확인할 수 있습니다.
 
+### 5.7 v2 재검증과 최종 채택
+
+팀원이 v1과 독립적으로, **모델 선정·확률보정·threshold 결정을 전부 학습에 쓰지 않은 데이터에서만 내리도록** 파티션을 다시 설계해(Test 20% 봉인 + 나머지에서 threshold 전용 holdout 별도 분리) 파이프라인을 재실행했습니다. 최종 채택은 **CatBoost+LightGBM+XGBoost 동일가중 앙상블**입니다.
+
+두 파이프라인의 Test 33,007명이 완전히 동일한 고객(행 ID SHA256 해시로 확인)임을 검증한 뒤 같은 조건으로 비교했습니다:
+
+| 지표 | v1 (랜덤포레스트+Isotonic) | v2 (앙상블, raw) | Δ |
+| --- | ---: | ---: | ---: |
+| threshold | 0.2000 | 0.2321 | — |
+| ROC-AUC | 0.8848 | 0.8905 | +0.0057 |
+| PR-AUC | 0.6958 | 0.7315 | +0.0357 |
+| Brier ↓ | 0.1012 | 0.0977 | −0.0035 |
+| Accuracy | 0.8200 | 0.8270 | +0.0070 |
+| Precision | 0.5530 | 0.5667 | +0.0137 |
+| F1 | 0.6467 | 0.6546 | +0.0079 |
+| Recall | 0.7786 | 0.7748 | −0.0038 |
+
+Recall만 0.4%p 소폭 트레이드오프이고 나머지 전 지표에서 v2가 우세합니다. threshold는 v2 저자 본인의 최종 선택(`recall_at_least_80`, 0.2078)이 아니라, 기존 모델과 같은 비용행렬(FN:FP=3:1) 방식으로 **v2의 독립 threshold-holdout(13,203행, 학습에 전혀 미사용)** 에서 계산한 값을 채택했습니다.
+
+> ⚠️ **정정 이력**: 처음에는 이 threshold를 우리 쪽 Validation split에서 직접 재탐색해 0.25를 얻었으나, 그 Validation의 89.83%가 v2 최종 재학습 데이터와 겹치는 오염이 발견되어 폐기하고 위 독립 holdout 값(0.2321)으로 교체했습니다. Test 지표 자체는 봉인 Test가 완전히 독립이라 영향 없습니다. 자세한 경위는 Streamlit "임계값보정" 페이지와 `scripts/generate_v2_comparison.py`의 주석을 참고하세요.
+
+산출물: `scripts/generate_v2_comparison.py` · `artifacts/v2_own/*.csv`(v2 자체 검증 여정) · `artifacts/v2_comparison/*.csv`(v1·v2 헤드투헤드·세그먼트) · `notebooks/modeling_v2/`(팀원 검증 노트북 01~08, 재현 가능)
+
 ## 6. Streamlit 서비스
 
 ### 6.1 화면 구성
 
-템플릿의 3화면 구성 대신, 원본 탭 6개를 각각 별도 페이지로 분리해 `st.navigation`으로 아이콘·섹션 그룹을 구성했습니다(`streamlit_app/pages/`).
+템플릿의 3화면 구성 대신, 원본 탭 6개를 각각 별도 페이지로 분리해 `st.navigation`으로 아이콘·섹션 그룹을 구성했습니다(`streamlit_app/pages/`). 홈 화면의 **모델 선택 토글(기존 v1 ↔ v2, 기본값 v2)** 이 실시간 예측이 필요한 페이지들의 동작을 전환합니다.
 
 | 페이지 | 주요 기능 |
 | --- | --- |
-| 🏠 홈 (`app.py`) | 핵심 지표 요약 카드, 페이지 바로가기 |
-| 🔍 개별진단 | 고객 정보 입력 → 이탈 확률(보정됨) + SHAP 개인별 설명 + 위험도 게이지 |
-| 📊 현황 | 국가·성별·상품수·연령대별 이탈률, 전역 SHAP 변수 중요도 |
-| ⚖️ 모델비교 | 튜닝+앙상블 전체 성능·학습시간 비교 |
-| 🔧 파라미터비교 | 모델별 하이퍼파라미터 탐색 결과 비교 |
-| 🎯 임계값보정 | 비용행렬 기반 threshold 탐색 + 보정 전/후 Calibration Curve |
-| 🧩 세그먼트 | 국가/성별/연령대/상품수 기준 Recall·Precision 분해 |
+| 🏠 홈 (`app.py`) | 모델 선택 토글, 선택 모델 요약(threshold·Brier), 핵심 지표 요약 카드, 페이지 바로가기 |
+| 🔍 개별진단 | 고객 정보 입력 → 이탈 확률 + SHAP 개인별 설명 + 위험도 게이지 (기존/v2 토글 연동) |
+| 📊 현황 | 국가·성별·상품수·연령대별 이탈률, 전역 SHAP 변수 중요도 (기존/v2 토글 연동) |
+| ⚖️ 모델비교 | v2 자체 검증 여정 1단계 — 후보 7종(CatBoost/LightGBM/XGBoost/RF/KNN/SVM/로지스틱회귀) CV 비교 |
+| 🔧 파라미터비교 | v2 검증 여정 2단계 — Optuna 튜닝 효과, 앙상블 가중치 70개 조합 탐색 |
+| 🎯 임계값보정 | v2 검증 여정 3단계 — 확률보정 방식 비교(raw 채택) + 독립 threshold-holdout 기준 비용행렬 threshold 결정(튜닝 곡선 포함) |
+| 🧩 세그먼트 | 국가/성별/연령대/상품수 기준 Recall·Precision 분해 (기존/v2 나란히 비교) |
+
+> 모델비교·파라미터비교·임계값보정 3개 페이지는 v1 vs v2 head-to-head 비교가 아니라 **v2가 실제로 거친 검증 과정**을 보여줍니다. v1 vs v2 최종 비교 수치는 §5.7과 `artifacts/v2_comparison/`을 참고하세요.
 
 ### 6.2 서비스 화면
 
@@ -255,8 +283,9 @@ flowchart LR
 ### 6.3 추론 원칙
 
 - Streamlit에서는 모델을 다시 학습하지 않습니다.
-- `models/churn_pipeline.joblib`에 저장된 Pipeline을 불러옵니다.
-- 앱과 학습 코드가 `src/predict.py`의 동일한 추론 함수를 사용합니다.
+- 모델이 두 개입니다 — v1은 `models/churn_pipeline.joblib`(전처리기 포함 Pipeline, `src/predict.py`), v2는 `models/v2/churn_pipeline_v2.joblib`(CatBoost+LightGBM+XGBoost 앙상블 번들, `src/predict_v2.py`). 둘 다 `.gitignore` 대상이라 저장소에 없으며, 팀 디스코드로 공유받아 배치합니다(자세한 안내는 [`SETUP_GUIDE.md`](./SETUP_GUIDE.md)).
+- 앱과 학습 코드가 동일한 추론 함수(`src/predict.py`, `src/predict_v2.py`)를 사용합니다.
+- v2는 예측 확률에 3개 모델 평균을, SHAP 개인별 설명에는 대표 모델 CatBoost를 사용합니다(세 모델 성능이 사실상 동률이고, CatBoost가 범주형을 원핫인코딩 없이 다뤄 설명이 더 깔끔하기 때문).
 - 입력값이 달라지면 모델의 실제 이탈 확률도 달라집니다.
 - 모델 파일이나 입력값에 문제가 있으면 이해할 수 있는 오류 메시지를 표시합니다.
 
@@ -274,11 +303,12 @@ flowchart LR
 
 ## 8. 프로젝트 구조
 
-<!-- 아래는 2026-07-16 기준 실제 구조입니다. docs/notebooks/reports/tests는 아직 내용이 비어있고 폴더만 있습니다(.gitkeep). -->
+<!-- 아래는 v2 채택(PR #2 병합) 이후 기준 실제 구조입니다. docs/reports/tests는 아직 내용이 비어있고 폴더만 있습니다(.gitkeep). -->
 
 ```text
 2nd_project_team6/
 ├── README.md
+├── SETUP_GUIDE.md            # 두 모델(v1/v2) 준비 방법, 에러 해결표
 ├── requirements.txt
 ├── .gitignore                # models/ 는 여기서 제외됨 (대용량, 로컬 재생성)
 ├── .env.example
@@ -288,33 +318,38 @@ flowchart LR
 │   │   └── train.csv
 │   ├── interim/               # (비어있음, .gitkeep)
 │   └── processed/             # (비어있음, .gitkeep)
-├── notebooks/                # (비어있음, .gitkeep)
+├── notebooks/
+│   └── modeling_v2/           # 팀원의 v2 leakage-safe 재검증 노트북 01~08 + 파이프라인 스크립트
+│       └── final_refit_outputs_roc_auc_v2/   # 최종 재학습 산출물(sealed test 지표, threshold 후보 등)
 ├── src/
-│   ├── paths.py               # 공통 경로 상수
+│   ├── paths.py               # 공통 경로 상수 (v1/v2 모두)
 │   ├── data.py                # 데이터 로드 + Train/Val/Test 분할
 │   ├── features.py             # 전처리 파이프라인, 한글 라벨 매핑
 │   ├── evaluate.py             # 평가지표, threshold 탐색, 세그먼트 분해
-│   ├── train_ml.py             # 학습 오케스트레이션 (python -m src.train_ml)
-│   └── predict.py              # 아티팩트 로드 + 추론 함수 (학습·앱 공용)
-├── models/                   # .gitignore로 제외 — 로컬에서 python -m src.train_ml 실행 시 생성
-│   └── churn_pipeline.joblib
+│   ├── train_ml.py             # v1 학습 오케스트레이션 (python -m src.train_ml)
+│   ├── predict.py              # v1 아티팩트 로드 + 추론 함수 (학습·앱 공용)
+│   └── predict_v2.py           # v2 아티팩트 로드 + 추론·SHAP·threshold 메타데이터
+├── scripts/
+│   └── generate_v2_comparison.py   # v1·v2를 동일 봉인 Test에서 비교, threshold 재검증
+├── models/                   # .gitignore로 제외 — 디스코드로 공유받아 배치 (SETUP_GUIDE 참고)
+│   ├── churn_pipeline.joblib       # v1
+│   └── v2/
+│       └── churn_pipeline_v2.joblib
 ├── artifacts/
-│   ├── model_comparison.csv
-│   ├── param_search_results.csv
-│   ├── threshold_search.csv
-│   ├── calibration_before.csv
-│   ├── calibration_after.csv
-│   └── segment_{age,gender,geography,products}.csv
+│   ├── model_comparison.csv, threshold_search.csv, calibration_before/after.csv,
+│   │   segment_{age,gender,geography,products}.csv   # v1 산출물
+│   ├── v2_own/                # v2 자체 검증 여정 산출물(후보비교·튜닝·앙상블·보정·threshold)
+│   └── v2_comparison/         # v1 vs v2 헤드투헤드·세그먼트 비교
 ├── streamlit_app/
-│   ├── app.py                 # st.navigation 기반 진입점 + 랜딩 화면
-│   ├── common.py               # 캐시 로더 공유
+│   ├── app.py                 # st.navigation 기반 진입점 + 모델 선택 토글 + 랜딩 화면
+│   ├── common.py               # 캐시 로더 공유 + 모델 선택 상태 관리
 │   └── pages/
-│       ├── 1_개별진단.py
-│       ├── 2_현황.py
-│       ├── 3_모델비교.py
-│       ├── 4_파라미터비교.py
-│       ├── 5_임계값보정.py
-│       └── 6_세그먼트.py
+│       ├── 1_개별진단.py         # 기존/v2 토글 연동
+│       ├── 2_현황.py            # 기존/v2 토글 연동
+│       ├── 3_모델비교.py         # v2 검증 여정 1단계
+│       ├── 4_파라미터비교.py     # v2 검증 여정 2단계
+│       ├── 5_임계값보정.py       # v2 검증 여정 3단계
+│       └── 6_세그먼트.py         # 기존/v2 비교
 ├── reports/                  # (비어있음, .gitkeep)
 └── tests/                    # (비어있음, .gitkeep)
 ```
@@ -331,19 +366,26 @@ cd 2nd_project_team6
 pip install -r requirements.txt
 ```
 
-### 9.2 모델 학습
+### 9.2 모델 준비
 
-`models/`는 `.gitignore`에 포함되어 있어 저장소에 모델 파일이 없습니다. 아래 명령으로 각자 로컬에서 `models/churn_pipeline.joblib`을 생성해야 Streamlit 앱이 동작합니다(하이퍼파라미터 튜닝 포함, 수 분 정도 소요).
+`models/`는 `.gitignore`에 포함되어 있어 저장소에 모델 파일이 없습니다. 모델이 **두 개**입니다 — 홈 화면 토글로 전환하며 씁니다.
+
+- **v2(기본값, 최종 채택)**: 팀원 전용 파이프라인(`notebooks/modeling_v2/`)으로 학습한 모델이라 아래 명령으로 재현되지 않습니다. **디스코드로 공유받은 `churn_pipeline_v2.joblib`을 `models/v2/`에 배치**하세요.
+- **v1(비교용)**: 아래 명령으로 직접 학습하거나(수 분 소요), 마찬가지로 공유받아 `models/churn_pipeline.joblib`에 배치할 수 있습니다.
 
 ```bash
 python -m src.train_ml
 ```
+
+자세한 준비 방법과 에러 해결표는 [`SETUP_GUIDE.md`](./SETUP_GUIDE.md)를 참고하세요.
 
 ### 9.3 Streamlit 실행
 
 ```bash
 streamlit run streamlit_app/app.py
 ```
+
+둘 중 하나만 준비해도 그 모델로는 바로 실행되며, 준비 안 된 모델로 토글을 전환하면 파일이 없다는 에러가 표시됩니다.
 
 <!-- 최종적으로 설치부터 실행까지 2~3개 명령으로 재현할 수 있게 정리합니다. -->
 
@@ -393,7 +435,7 @@ streamlit run streamlit_app/app.py
 - 원본을 16배 증폭한 데이터라 특정 패턴이 과대·과소 대표됐을 가능성이 있습니다.
 - 날짜·관찰기간이 없는 **정적 스냅샷**이라, 특정 미래 기간의 이탈을 예측하는 것이 아니라 "현재 시점 위험도 분류"로만 해석해야 합니다.
 - SHAP 기여도는 상관관계 기반이며 이탈의 **인과적 원인이 아닙니다**.
-- 세그먼트별 성능 편차가 존재합니다 — 예를 들어 국가별로는 Spain(Recall 69.4%)이 Germany(88.8%)보다 낮고, 연령대별로는 18-29세(Recall 36.8%)가 다른 연령대보다 낮습니다. 실무 적용 전 이런 세그먼트는 모델 예측을 그대로 신뢰하지 말고 별도 보완을 검토해야 합니다.
+- 세그먼트별 성능 편차가 존재합니다 — 예를 들어 국가별로는 Spain(Recall 약 69~70%)이 Germany(87~89%)보다 낮고, 연령대별로는 18-29세(Recall 약 36%)가 다른 연령대보다 낮습니다(v1·v2 공통, `artifacts/v2_comparison/segment_*.csv` 참고). **v2로 교체해도 이 구조적 약점은 해소되지 않습니다** — 기저 이탈률이 낮아 학습 신호가 적은 세그먼트일수록 공통적으로 취약한 패턴이라, 모델 선택이 아니라 피처·데이터 차원의 문제로 보입니다. 실무 적용 전 이런 세그먼트는 모델 예측을 그대로 신뢰하지 말고 별도 보완을 검토해야 합니다.
 
 ## 13. 제출 전 체크리스트
 
