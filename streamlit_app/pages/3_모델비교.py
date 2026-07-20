@@ -7,7 +7,7 @@ import pandas as pd
 import plotly.express as px
 import streamlit as st
 
-from common import render_journey
+from common import render_journey, round_bar_corners
 from src.paths import V2_OWN_DIR
 
 render_journey(1)
@@ -35,11 +35,13 @@ perf_long = df.melt(id_vars="모델", value_vars=["accuracy", "recall", "f1", "r
 fig_perf = px.bar(perf_long, x="모델", y="값", color="지표", barmode="group", range_y=[0, 1],
                    category_orders={"모델": order})
 fig_perf.update_layout(height=420, legend_title_text="")
+round_bar_corners(fig_perf)
 st.plotly_chart(fig_perf, use_container_width=True)
 
 st.markdown("#### 학습 시간 (초)")
 fig_fit = px.bar(df.sort_values("fit_seconds"), x="fit_seconds", y="모델", orientation="h", text_auto=".2f")
 fig_fit.update_layout(height=320)
+round_bar_corners(fig_fit)
 st.plotly_chart(fig_fit, use_container_width=True)
 
 st.dataframe(

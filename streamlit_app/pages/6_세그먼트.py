@@ -8,7 +8,7 @@ import pandas as pd
 import plotly.express as px
 import streamlit as st
 
-from common import render_model_toggle
+from common import render_model_toggle, round_bar_corners
 from src.paths import ARTIFACT_DIR
 
 V2_CMP_DIR = ARTIFACT_DIR / "v2_comparison"
@@ -44,6 +44,7 @@ with c1:
     fig_r = px.bar(seg_df, x=seg_col, y="Recall", text_auto=".2f",
                    color="Recall", color_continuous_scale="RdYlGn", range_color=[0, 1])
     fig_r.update_layout(height=380, coloraxis_showscale=False)
+    round_bar_corners(fig_r)
     st.plotly_chart(fig_r, use_container_width=True)
 
 with c2:
@@ -51,6 +52,7 @@ with c2:
     fig_n = px.bar(seg_df, x=seg_col, y="실제이탈률", text_auto=".2f",
                    hover_data={"표본수": True})
     fig_n.update_layout(height=380)
+    round_bar_corners(fig_n)
     st.plotly_chart(fig_n, use_container_width=True)
 
 st.markdown("#### 📋 상세 수치표")

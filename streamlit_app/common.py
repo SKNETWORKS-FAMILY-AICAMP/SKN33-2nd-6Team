@@ -39,6 +39,14 @@ def get_raw_data():
     return _load_raw_data()
 
 
+def round_bar_corners(fig, radius: int = 6):
+    """Plotly 막대그래프의 색상은 유지하고 모서리만 부드럽게 만든다."""
+    for trace in fig.data:
+        if trace.type == "bar":
+            trace.update(marker_cornerradius=radius)
+    return fig
+
+
 # ============================================================
 # 모델 선택 (기존 vs v2) — 세션 전체에서 공유되는 상태
 # ============================================================
