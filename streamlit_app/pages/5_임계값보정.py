@@ -7,7 +7,7 @@ import pandas as pd
 import plotly.express as px
 import streamlit as st
 
-from common import render_journey, get_v2_metadata
+from common import render_journey, get_v2_metadata, round_bar_corners
 from src.paths import V2_OWN_DIR
 from src.predict_v2 import load_v2_threshold_candidates, load_v2_threshold_sweep
 
@@ -35,11 +35,13 @@ with c1:
     fig_brier = px.bar(calib_df, x="방식", y="brier_score", text_auto=".5f",
                         color="방식", color_discrete_sequence=["#2a78d6", "#eda100", "#e34948"])
     fig_brier.update_layout(height=340, showlegend=False, yaxis_title="Brier Score (낮을수록 좋음)")
+    round_bar_corners(fig_brier)
     st.plotly_chart(fig_brier, use_container_width=True)
 with c2:
     fig_prauc = px.bar(calib_df, x="방식", y="pr_auc", text_auto=".4f",
                         color="방식", color_discrete_sequence=["#2a78d6", "#eda100", "#e34948"])
     fig_prauc.update_layout(height=340, showlegend=False, yaxis_title="PR-AUC (보정 후 재계산)")
+    round_bar_corners(fig_prauc)
     st.plotly_chart(fig_prauc, use_container_width=True)
 
 st.dataframe(
@@ -122,6 +124,7 @@ v2_meta = get_v2_metadata()
 fig_th = px.bar(cand_df, x="정책", y="threshold", text_auto=".4f",
                  color="정책", color_discrete_sequence=["#8a8a8a", "#2a78d6", "#8a8a8a"])
 fig_th.update_layout(height=320, showlegend=False, yaxis_title="threshold")
+round_bar_corners(fig_th)
 st.plotly_chart(fig_th, use_container_width=True)
 
 st.dataframe(

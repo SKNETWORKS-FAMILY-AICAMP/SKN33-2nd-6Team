@@ -7,7 +7,7 @@ import pandas as pd
 import plotly.express as px
 import streamlit as st
 
-from common import render_journey
+from common import render_journey, round_bar_corners
 from src.paths import V2_OWN_DIR
 
 render_journey(2)
@@ -36,6 +36,7 @@ fig_tune = px.bar(tune_df, x="model", y="roc_auc", color="구분", barmode="grou
                    color_discrete_map={"튜닝 전": "#b0b0b0", "튜닝 후": "#2a78d6"},
                    labels={"model": "모델", "roc_auc": "ROC-AUC"})
 fig_tune.update_layout(height=380, legend_title_text="")
+round_bar_corners(fig_tune)
 st.plotly_chart(fig_tune, use_container_width=True)
 st.dataframe(
     tune_df[tune_df["version"] == "tuned"][["model", "roc_auc", "roc_auc_delta", "pr_auc", "f1", "fit_seconds"]]
@@ -53,6 +54,7 @@ top10["조합"] = top10["candidate"].str.replace("probability_", "", regex=False
 fig_ens = px.bar(top10.sort_values("roc_auc"), x="roc_auc", y="조합", orientation="h", text_auto=".5f",
                   color="roc_auc", color_continuous_scale="Blues")
 fig_ens.update_layout(height=420, coloraxis_showscale=False, xaxis_range=[0.8895, 0.8898])
+round_bar_corners(fig_ens)
 st.plotly_chart(fig_ens, use_container_width=True)
 
 equal_rank = int(ens_df.index[ens_df["candidate"] == "equal_all_3"][0]) + 1
