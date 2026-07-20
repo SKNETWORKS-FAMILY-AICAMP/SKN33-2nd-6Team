@@ -1,4 +1,5 @@
-"""고객 정보를 입력해 이탈 위험도와 SHAP 기반 개인별 설명을 진단하는 페이지."""
+"""고객 정보를 입력해 이탈 위험도와 SHAP 기반 개인별 설명을 진단하는 페이지.
+홈에서 고른 모델(기존/v2)에 따라 예측·SHAP 로직이 분기된다."""
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -9,18 +10,19 @@ import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 
-from common import get_artifact
+from common import get_artifact, get_v2_artifact, get_v2_metadata, get_selected_model, render_model_toggle
 from src.features import clean_feature_label
 from src.predict import predict_customer
+from src.predict_v2 import predict_customer_v2
 
 artifact = get_artifact()
 cat_cols = artifact["cat_cols"]
 cat_options = artifact["cat_options"]
 medians = artifact["medians"]
-feature_cols = artifact["feature_cols"]
-feat_names = artifact["feature_names"]
 
 st.subheader("🔍 개별 고객 진단 — 고객 정보 입력")
+selected = render_model_toggle()
+st.divider()
 
 with st.form("customer_form"):
     col1, col2, col3 = st.columns(3)
@@ -53,12 +55,26 @@ if submitted:
         "Tenure": tenure, "Balance": balance, "NumOfProducts": num_products,
         "HasCrCard": has_cr_card, "IsActiveMember": is_active, "EstimatedSalary": estimated_salary,
     })
-    proba, shap_values = predict_customer(base, artifact)
+
+    if selected == "v2":
+        v2_bundle = get_v2_artifact()
+        v2_meta = get_v2_metadata()
+        proba, shap_values = predict_customer_v2(base, v2_bundle)
+        feat_names = list(v2_bundle.feature_names)
+        best_th = v2_meta["best_threshold"]
+        threshold_caption = (
+            f"판단 기준(threshold)={best_th:.4f} · 비용행렬(FN:FP={v2_meta['fn_cost']}:{v2_meta['fp_cost']}) 기반 결정"
+            f"(기존 모델과 동일 방식, v2 자체 독립 threshold-holdout에서 계산) — SHAP 설명은 대표 모델 CatBoost 기준(예측 확률은 3개 모델 평균)"
+        )
+    else:
+        proba, shap_values = predict_customer(base, artifact)
+        feat_names = artifact["feature_names"]
+        best_th = artifact.get("best_threshold", 0.5)
+        threshold_caption = f"판단 기준(threshold)={best_th} · 비용행렬(FN:FP={artifact.get('fn_cost',3)}:{artifact.get('fp_cost',1)}) 기반 결정 — '임계값·보정' 페이지 참고"
 
     st.divider()
     res_col1, res_col2 = st.columns([1, 2])
     with res_col1:
-        best_th = artifact.get("best_threshold", 0.5)
         mid_th = best_th * 0.6  # 중위험 경계는 최적 threshold의 60% 지점으로 설정
         if proba >= best_th:
             st.error(f"### 🚨 이탈 위험도: {proba*100:.1f}%")
@@ -66,7 +82,7 @@ if submitted:
             st.warning(f"### ⚠️ 이탈 위험도: {proba*100:.1f}%")
         else:
             st.success(f"### ✅ 이탈 위험도: {proba*100:.1f}%")
-        st.caption(f"판단 기준(threshold)={best_th} · 비용행렬(FN:FP={artifact.get('fn_cost',3)}:{artifact.get('fp_cost',1)}) 기반 결정 — '임계값·보정' 페이지 참고")
+        st.caption(threshold_caption)
 
         fig_gauge = go.Figure(go.Indicator(
             mode="gauge+number", value=proba * 100, number={'suffix': "%"},

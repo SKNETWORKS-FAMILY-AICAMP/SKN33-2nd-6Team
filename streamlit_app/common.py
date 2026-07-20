@@ -15,6 +15,8 @@ import streamlit as st
 
 from src.data import load_raw_data as _load_raw_data
 from src.predict import load_artifact as _load_artifact
+from src.predict_v2 import load_v2_artifact as _load_v2_artifact
+from src.predict_v2 import load_v2_metadata as _load_v2_metadata
 
 
 @st.cache_resource
@@ -22,6 +24,76 @@ def get_artifact():
     return _load_artifact()
 
 
+@st.cache_resource
+def get_v2_artifact():
+    return _load_v2_artifact()
+
+
+@st.cache_data
+def get_v2_metadata():
+    return _load_v2_metadata()
+
+
 @st.cache_data
 def get_raw_data():
     return _load_raw_data()
+
+
+# ============================================================
+# 모델 선택 (기존 vs v2) — 세션 전체에서 공유되는 상태
+# ============================================================
+SELECTED_MODEL_KEY = "selected_model"
+MODEL_LABELS = {
+    "v2": "v2 — CatBoost+LightGBM+XGBoost 앙상블 (최종 채택)",
+    "v1": "기존 — 랜덤포레스트",
+}
+
+
+def get_selected_model() -> str:
+    return st.session_state.get(SELECTED_MODEL_KEY, "v2")
+
+
+def render_model_toggle(container=None):
+    """예측에 쓸 모델을 고르는 토글. 어느 페이지에서 호출해도 같은 session_state를 공유해
+    한 번 고르면 다른 페이지로 이동해도 유지된다."""
+    target = container if container is not None else st
+    st.session_state.setdefault(SELECTED_MODEL_KEY, "v2")
+    keys = list(MODEL_LABELS.keys())
+    target.radio(
+        "🔀 예측에 사용할 모델",
+        options=keys,
+        format_func=lambda k: MODEL_LABELS[k],
+        horizontal=True,
+        key=SELECTED_MODEL_KEY,
+    )
+    return st.session_state[SELECTED_MODEL_KEY]
+
+
+SELECTION_JOURNEY_STEPS = ["후보 비교", "파라미터·앙상블", "판단기준·보정"]
+
+
+def render_journey(current: int):
+    """모델 선정 과정의 몇 단계인지 보여주는 스텝퍼. current는 1부터 시작."""
+    chips = []
+    for i, label in enumerate(SELECTION_JOURNEY_STEPS, start=1):
+        active = i == current
+        style = (
+            "background:rgba(27,175,122,0.14);border-color:rgba(27,175,122,0.55);"
+            "color:inherit;font-weight:700;opacity:1;"
+            if active else
+            "border-color:rgba(128,128,128,0.25);opacity:0.5;"
+        )
+        chips.append(
+            f'<div style="display:flex;align-items:center;gap:6px;padding:5px 12px;border-radius:999px;'
+            f'border:1px solid;{style}font-size:0.8rem;white-space:nowrap;">'
+            f'<span>{i}</span><span>{label}</span></div>'
+        )
+        if i < len(SELECTION_JOURNEY_STEPS):
+            chips.append(
+                '<div style="flex:0 0 16px;height:1px;background:rgba(128,128,128,0.3);"></div>'
+            )
+    html = (
+        '<div style="display:flex;align-items:center;gap:4px;margin-bottom:1.1rem;overflow-x:auto;padding-bottom:2px;">'
+        + "".join(chips) + '</div>'
+    )
+    st.markdown(html, unsafe_allow_html=True)

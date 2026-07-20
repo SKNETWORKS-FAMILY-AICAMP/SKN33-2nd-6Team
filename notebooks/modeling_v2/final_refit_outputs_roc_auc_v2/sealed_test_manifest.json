@@ -1,0 +1,12 @@
+{
+  "evaluated_at": "2026-07-18T02:14:59.360372+09:00",
+  "rows": 33007,
+  "test_row_id_sha256": "d7f9e87c061efd771caf5dc74b2b89ecf2665eb6063535a3304597dadc9b3ced",
+  "source_data_sha256": "9fd3220ab9384bc1d145943bdb73649c65cfa50c488e03292af6c5af39da9445",
+  "final_refit_manifest_sha256": "632298231d4f5f871a3da4bcb622d58fe2648925cbdb4a3308f6946dc1056a62",
+  "final_artifact_sha256": "0ef9a30193de747c995dbcdfd7e02e0d5f3f36985f3687bce630b3f93f3a32a6",
+  "final_policy_sha256": "f208e805164af5d775d370e01c9fc06f319594f1c73910e6d764b4b679f5deee",
+  "policy": "recall_at_least_80",
+  "threshold": 0.20781458384198692,
+  "rule": "This is the one-time final estimate. Do not use Test metrics, subgroups, or errors for model, feature, parameter, calibration, threshold, or Top-k retuning."
+}

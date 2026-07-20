@@ -232,8 +232,11 @@ def main():
     X_test_seg["y_true"] = y_test.values
     X_test_seg["y_pred"] = pred_test
 
-    for seg_col in [c for c in ["Geography", "Gender", "NumOfProducts"] if c in X_test_seg.columns]:
-        segment_metrics(X_test_seg, seg_col).to_csv(ARTIFACT_DIR / f"segment_{seg_col.lower()}.csv", index=False)
+    # streamlit_app/pages/6_세그먼트.py가 읽는 파일명과 맞춰야 한다 (NumOfProducts -> "products").
+    seg_file_names = {"Geography": "geography", "Gender": "gender", "NumOfProducts": "products"}
+    for seg_col, file_name in seg_file_names.items():
+        if seg_col in X_test_seg.columns:
+            segment_metrics(X_test_seg, seg_col).to_csv(ARTIFACT_DIR / f"segment_{file_name}.csv", index=False)
     if "Age" in X_test_seg.columns:
         X_test_seg["age_band"] = pd.cut(X_test_seg["Age"], bins=[17, 29, 39, 49, 59, 92]).astype(str)
         segment_metrics(X_test_seg, "age_band").to_csv(ARTIFACT_DIR / "segment_age.csv", index=False)

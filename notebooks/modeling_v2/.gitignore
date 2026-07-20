@@ -1,0 +1,2 @@
+# 모델 바이너리는 다른 모델들과 동일하게 git에 커밋하지 않고 디스코드로 공유 (models/*.joblib과 동일 정책)
+final_refit_outputs_roc_auc_v2/*.joblib

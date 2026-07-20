@@ -1,4 +1,4 @@
-"""모델별 하이퍼파라미터 탐색(RandomizedSearchCV) 결과를 비교하는 페이지."""
+"""v2 재검증 2단계 — 하이퍼파라미터 튜닝(Optuna) + 앙상블 가중치 탐색."""
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -7,64 +7,61 @@ import pandas as pd
 import plotly.express as px
 import streamlit as st
 
-from src.paths import ARTIFACT_DIR
+from common import render_journey
+from src.paths import V2_OWN_DIR
 
-st.subheader("🔧 모델을 선택하면, 탐색했던 파라미터 조합별 성능을 비교합니다")
-st.caption("교차검증 F1 점수 기준입니다. (랜덤포레스트는 튜닝을 생략해 목록에 없습니다)")
+render_journey(2)
+st.subheader("🔧 파라미터 튜닝 · 앙상블 가중치 탐색")
+st.caption(
+    "**2단계**: 1단계에서 뽑힌 CatBoost·LightGBM·XGBoost 3종을 Optuna로 각각 튜닝하고, "
+    "이 셋을 어떤 비율로 섞을지 가중치 조합 70가지를 탐색했습니다."
+)
 
 
 @st.cache_data
-def load_param_search():
-    return pd.read_csv(ARTIFACT_DIR / "param_search_results.csv")
+def load_tuning():
+    return pd.read_csv(V2_OWN_DIR / "05_tuned_model_cv_summary.csv")
 
 
-param_df = load_param_search()
-model_list = param_df["모델"].unique().tolist()
-selected_model = st.selectbox("모델 선택", model_list)
+@st.cache_data
+def load_ensemble():
+    return pd.read_csv(V2_OWN_DIR / "06_ensemble_candidate_summary.csv")
 
-sub = param_df[param_df["모델"] == selected_model].copy()
-sub = sub.sort_values("mean_cv_f1", ascending=False).reset_index(drop=True)
-param_cols = [c for c in sub.columns if c.startswith("param_") and sub[c].notna().any()]
 
-m1, m2, m3 = st.columns(3)
-m1.metric("탐색한 조합 수", f"{len(sub)}개")
-m2.metric("최고 CV F1", f"{sub['mean_cv_f1'].max():.4f}")
-m3.metric("최저 CV F1", f"{sub['mean_cv_f1'].min():.4f}")
-
-st.markdown("#### 조합별 CV F1 점수 (상위 10개)")
-top10 = sub.head(10).copy()
-top10["조합"] = [f"#{i+1}" for i in range(len(top10))]
-fig_top = px.bar(
-    top10.sort_values("mean_cv_f1"), x="mean_cv_f1", y="조합", orientation="h",
-    error_x="std_cv_f1", text_auto=".3f",
-    color="mean_cv_f1", color_continuous_scale="Blues",
-    hover_data={c: True for c in param_cols},
-)
-fig_top.update_layout(height=380, coloraxis_showscale=False, xaxis_title="CV F1 (오차막대: 표준편차)")
-st.plotly_chart(fig_top, use_container_width=True)
-
-st.markdown("#### 파라미터별 평균 성능 (해당 값을 썼을 때의 평균 CV F1)")
-clean_param_cols = [c.replace("param_", "") for c in param_cols]
-sel_param = st.selectbox("파라미터 선택", clean_param_cols)
-pcol = f"param_{sel_param}"
-
-agg = sub.groupby(pcol, dropna=True)["mean_cv_f1"].agg(["mean", "std", "count"]).reset_index()
-agg = agg.sort_values(pcol, key=lambda s: s.astype(str)) if agg[pcol].dtype == object else agg.sort_values(pcol)
-
-fig_param = px.bar(agg, x=pcol, y="mean", error_y="std", text_auto=".3f",
-                    labels={pcol: sel_param, "mean": "평균 CV F1"})
-fig_param.update_layout(height=320)
-st.plotly_chart(fig_param, use_container_width=True)
-
-st.divider()
-display_cols = ["mean_cv_f1", "std_cv_f1", "mean_fit_time"] + param_cols
+st.markdown("#### 튜닝 전(baseline) vs 튜닝 후(tuned) — ROC-AUC")
+tune_df = load_tuning()
+tune_df["구분"] = tune_df["version"].map({"baseline": "튜닝 전", "tuned": "튜닝 후"})
+fig_tune = px.bar(tune_df, x="model", y="roc_auc", color="구분", barmode="group",
+                   range_y=[0.86, 0.895], text_auto=".4f",
+                   color_discrete_map={"튜닝 전": "#b0b0b0", "튜닝 후": "#2a78d6"},
+                   labels={"model": "모델", "roc_auc": "ROC-AUC"})
+fig_tune.update_layout(height=380, legend_title_text="")
+st.plotly_chart(fig_tune, use_container_width=True)
 st.dataframe(
-    sub[display_cols].style.format({"mean_cv_f1": "{:.4f}", "std_cv_f1": "{:.4f}", "mean_fit_time": "{:.3f}"})
-    .background_gradient(subset=["mean_cv_f1"], cmap="Greens"),
+    tune_df[tune_df["version"] == "tuned"][["model", "roc_auc", "roc_auc_delta", "pr_auc", "f1", "fit_seconds"]]
+    .rename(columns={"model": "모델", "roc_auc_delta": "ROC-AUC 개선폭"})
+    .style.format({"roc_auc": "{:.4f}", "ROC-AUC 개선폭": "{:+.4f}", "pr_auc": "{:.4f}", "f1": "{:.4f}", "fit_seconds": "{:.1f}"}),
     use_container_width=True, hide_index=True,
 )
+st.caption("튜닝해도 개선폭은 크지 않습니다(+0.0003 ~ +0.001 수준) — 그래도 세 모델 모두 소폭이나마 좋아져 튜닝된 버전을 앙상블에 사용했습니다.")
 
-best_combo = sub.iloc[0]
-st.success(f"💡 **{selected_model}의 베스트 조합**: " + ", ".join(
-    f"{c.replace('param_','')}={best_combo[c]}" for c in param_cols if pd.notna(best_combo[c])
-) + f" → CV F1={best_combo['mean_cv_f1']:.4f}")
+st.divider()
+st.markdown("#### 앙상블 가중치 탐색 (70가지 조합, ROC-AUC 상위 10개)")
+ens_df = load_ensemble().sort_values("roc_auc", ascending=False).reset_index(drop=True)
+top10 = ens_df.head(10).copy()
+top10["조합"] = top10["candidate"].str.replace("probability_", "", regex=False).str.replace("_", " ", regex=False)
+fig_ens = px.bar(top10.sort_values("roc_auc"), x="roc_auc", y="조합", orientation="h", text_auto=".5f",
+                  color="roc_auc", color_continuous_scale="Blues")
+fig_ens.update_layout(height=420, coloraxis_showscale=False, xaxis_range=[0.8895, 0.8898])
+st.plotly_chart(fig_ens, use_container_width=True)
+
+equal_rank = int(ens_df.index[ens_df["candidate"] == "equal_all_3"][0]) + 1
+equal_row = ens_df[ens_df["candidate"] == "equal_all_3"].iloc[0]
+best_row = ens_df.iloc[0]
+st.success(
+    f"✅ **결론: 동일가중(1/3씩) 채택** — 탐색 가중치 1위(ROC-AUC {best_row['roc_auc']:.5f})와 "
+    f"단순 동일가중(`equal_all_3`, {equal_rank}위, ROC-AUC {equal_row['roc_auc']:.5f})의 차이는 "
+    f"{best_row['roc_auc']-equal_row['roc_auc']:.5f}로 사실상 무의미합니다. "
+    "탐색된 가중치는 이 70개 조합 자체에 과적합됐을 위험이 있어, 단순하고 재현하기 쉬운 **동일가중을 최종 채택**했습니다. "
+    "→ 3단계(판단기준·보정)에서 이 앙상블의 확률을 어떻게 보정하고 threshold를 정했는지 이어집니다."
+)

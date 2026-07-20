@@ -1,0 +1,46 @@
+{
+  "version": "v1_final_refit_raw_threshold_revalidation",
+  "expanded_training_row_id_sha256": "72b3389f391b477802734bfcf5c95f3a3b60b4d17e4070fadc114ec651372a6d",
+  "threshold_row_id_sha256": "94542fc033891ea21710ac4fe311c0e46caa6f432c67aaa2a3163a2d505dc14e",
+  "calibration_method": "raw",
+  "source_hashes": {
+    "best_params": "4f5cc5e77a0699faf8adeed89830aa55373278ba751e49b9041fc3b8f11d01da",
+    "ensemble_selection": "1d523f0a09406a62db0c1433d2e73f1873683c0b6ceec84d0ca4b48a8da5f134",
+    "calibration_selection": "0da59d74b652c989ef0aa344238f9c288aaeb0aa258b6b51c510051720e82c64"
+  },
+  "final_policy": "recall_at_least_80",
+  "top_k_rates": [
+    0.05,
+    0.1,
+    0.15,
+    0.2,
+    0.3,
+    0.4,
+    0.5
+  ],
+  "random_state": 42,
+  "run_signature": "2a16505c899481389b961855a4042650c7eeb627c62bc3a03bf65811f332f4c3",
+  "created_at": "2026-07-18T02:10:42.903913+09:00",
+  "training_rows": 118824,
+  "threshold_rows": 13203,
+  "feature_names": [
+    "CreditScore",
+    "Geography",
+    "Gender",
+    "Age",
+    "Tenure",
+    "Balance",
+    "NumOfProducts",
+    "HasCrCard",
+    "IsActiveMember",
+    "EstimatedSalary"
+  ],
+  "weights": {
+    "CatBoost": 0.3333333333333333,
+    "LightGBM": 0.3333333333333333,
+    "XGBoost": 0.3333333333333333
+  },
+  "final_artifact": "final_refit_ensemble.joblib",
+  "final_artifact_sha256": "0ef9a30193de747c995dbcdfd7e02e0d5f3f36985f3687bce630b3f93f3a32a6",
+  "test_policy": "SEALED: Test may be opened once only after reviewing this manifest, final_refit_metrics.csv, and final_policy.json."
+}

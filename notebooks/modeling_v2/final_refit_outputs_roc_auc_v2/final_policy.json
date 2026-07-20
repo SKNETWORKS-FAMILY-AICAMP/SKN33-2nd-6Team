@@ -1,0 +1,20 @@
+{
+  "status": "FROZEN_FOR_ONE_TIME_TEST",
+  "policy": "recall_at_least_80",
+  "threshold": 0.20781458384198692,
+  "threshold_validation_metrics": {
+    "selection_rate": 0.31379231992728923,
+    "accuracy": 0.8133000075740362,
+    "precision": 0.5397055273956071,
+    "recall": 0.800286327845383,
+    "specificity": 0.8167931597655874,
+    "f1": 0.644659074527894,
+    "f2": 0.7298126509563287,
+    "tn": 8502.0,
+    "fp": 1907.0,
+    "fn": 558.0,
+    "tp": 2236.0
+  },
+  "calibration_method": "raw",
+  "note": "Policy was re-estimated once on the reserved threshold-validation partition after the frozen final refit. Do not change it after opening Test."
+}
