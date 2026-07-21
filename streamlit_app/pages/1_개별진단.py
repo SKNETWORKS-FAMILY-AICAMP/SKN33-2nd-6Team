@@ -64,6 +64,8 @@ def _reset_segment_filters() -> None:
     for key in list(st.session_state):
         if key.startswith("segment_filter_"):
             st.session_state[key] = key.endswith("_all")
+        elif key.startswith("saved_segment_filter_"):
+            del st.session_state[key]
 
 
 def _render_checkbox_group(
@@ -76,9 +78,15 @@ def _render_checkbox_group(
     all_key = _all_key(prefix)
     option_keys = [_option_key(prefix, index) for index in range(len(options))]
     if all_key not in st.session_state:
-        st.session_state[all_key] = not any(
-            st.session_state.get(key, False) for key in option_keys
-        )
+        saved = st.session_state.get(f"saved_segment_filter_{prefix}")
+        if saved is None:
+            st.session_state[all_key] = True
+            for key in option_keys:
+                st.session_state[key] = False
+        else:
+            st.session_state[all_key] = bool(saved["all"])
+            for key, checked in zip(option_keys, saved["options"]):
+                st.session_state[key] = bool(checked)
 
     label_col, option_col = st.columns([1.25, 5.75], vertical_alignment="center")
     with label_col:
@@ -107,6 +115,13 @@ def _render_checkbox_group(
         for index, (value, _) in enumerate(options)
         if st.session_state.get(option_keys[index], False)
     ]
+    st.session_state[f"saved_segment_filter_{prefix}"] = {
+        "all": bool(st.session_state.get(all_key, False)),
+        "options": [
+            bool(st.session_state.get(option_key, False))
+            for option_key in option_keys
+        ],
+    }
     if st.session_state.get(all_key, False):
         return [value for value, _ in options]
     return selected
@@ -134,6 +149,55 @@ def _customer_info_frame(row: pd.Series) -> pd.DataFrame:
         "추정연봉": f"{float(row['EstimatedSalary']):,.0f}",
     }
     return pd.DataFrame({"항목": values.keys(), "값": values.values()})
+
+
+def _customer_list_frame(frame: pd.DataFrame) -> pd.DataFrame:
+    """Build one consistent, exportable customer list for the diagnosis screen."""
+
+    output = frame.copy()
+    output["성별"] = output["Gender"].map({"Female": "여성", "Male": "남성"})
+    output["지역"] = output["Geography"].map(
+        {"France": "프랑스", "Germany": "독일", "Spain": "스페인"}
+    )
+    output["활성회원 여부"] = output["IsActiveMember"].map(
+        {1: "활성", 0: "비활성"}
+    )
+    output["실제 결과"] = output["Exited"].map({1: "이탈", 0: "유지"})
+    output["예측 이탈확률"] = output["predicted_probability"] * 100
+    return output[
+        [
+            "id",
+            "age_band",
+            "Age",
+            "성별",
+            "지역",
+            "NumOfProducts",
+            "활성회원 여부",
+            "예측 이탈확률",
+            "실제 결과",
+        ]
+    ].rename(
+        columns={
+            "id": "고객 ID",
+            "age_band": "연령대",
+            "Age": "연령",
+            "NumOfProducts": "이용상품 수",
+        }
+    )
+
+
+def _open_existing_customer(customer_id: int, customer: dict) -> None:
+    """Move from a selected list row to the personal diagnosis without losing filters."""
+
+    st.session_state["diagnosis_customer_id"] = int(customer_id)
+    st.session_state["diagnosis_customer_id_input"] = str(int(customer_id))
+    st.session_state["diagnosis_selection_mode"] = "개인"
+    st.session_state["diagnosis_lookup_error"] = ""
+    st.session_state["diagnosis_request"] = {
+        "mode": "existing",
+        "customer_id": int(customer_id),
+        "customer": customer,
+    }
 
 
 def _group_profile(frame: pd.DataFrame, feature_names: list[str]) -> dict:
@@ -312,40 +376,15 @@ if selection_mode == "집단":
     if filtered.empty:
         st.info("현재 조합에 해당하는 Test 고객이 없습니다. 조건을 하나 이상 넓혀주세요.")
     else:
-        display = filtered.head(row_count).copy()
-        display["성별"] = display["Gender"].map({"Female": "여성", "Male": "남성"})
-        display["지역"] = display["Geography"].map(
-            {"France": "프랑스", "Germany": "독일", "Spain": "스페인"}
-        )
-        display["활성회원 여부"] = display["IsActiveMember"].map(
-            {1: "활성", 0: "비활성"}
-        )
-        display["실제 결과"] = display["Exited"].map({1: "이탈", 0: "유지"})
-        display["예측 이탈확률"] = display["predicted_probability"] * 100
-        display = display[
-            [
-                "id",
-                "age_band",
-                "Age",
-                "성별",
-                "지역",
-                "NumOfProducts",
-                "활성회원 여부",
-                "예측 이탈확률",
-                "실제 결과",
-            ]
-        ].rename(
-            columns={
-                "id": "고객 ID",
-                "age_band": "연령대",
-                "Age": "연령",
-                "NumOfProducts": "이용상품 수",
-            }
-        )
-        st.dataframe(
+        full_display = _customer_list_frame(filtered)
+        display = full_display.head(row_count)
+        table_event = st.dataframe(
             display,
             width="stretch",
             hide_index=True,
+            on_select="rerun",
+            selection_mode="single-row",
+            key="group_customer_table",
             column_config={
                 "예측 이탈확률": st.column_config.ProgressColumn(
                     "예측 이탈확률",
@@ -356,8 +395,33 @@ if selection_mode == "집단":
             },
         )
         st.caption(
-            "정렬 기준을 선택하거나 표의 컬럼 헤더를 눌러 다시 정렬할 수 있습니다. 실제 결과는 검증용이며 모델 입력에는 사용되지 않습니다."
+            "행을 선택하면 해당 고객의 개인 진단으로 바로 이동할 수 있습니다. 실제 결과는 검증용이며 모델 입력에는 사용되지 않습니다."
         )
+        export_col, customer_col = st.columns(2)
+        with export_col:
+            st.download_button(
+                f"전체 {len(full_display):,}명 CSV 다운로드",
+                data=full_display.to_csv(index=False).encode("utf-8-sig"),
+                file_name="v2_group_customers.csv",
+                mime="text/csv",
+                width="stretch",
+            )
+        selected_rows = list(table_event.selection.rows)
+        if selected_rows:
+            selected_id = int(display.iloc[selected_rows[0]]["고객 ID"])
+            selected_row = filtered[filtered["id"].eq(selected_id)].iloc[0]
+            selected_payload = _customer_payload(selected_row, features)
+        else:
+            selected_id = None
+            selected_payload = None
+        with customer_col:
+            st.button(
+                "선택 고객 개인 진단",
+                disabled=selected_id is None,
+                on_click=_open_existing_customer,
+                args=(selected_id, selected_payload),
+                width="stretch",
+            )
         if st.button(
             "이 집단 진단 및 권장 액션 보기",
             type="primary",
@@ -381,24 +445,53 @@ elif selection_mode == "개인":
     st.markdown("#### 개인 고객 진단")
     st.caption("기존 고객 ID를 입력해 고객 정보를 확인한 뒤 진단과 권장 액션을 조회합니다.")
     st.markdown("##### 1. 고객 ID 입력")
-    default_customer_id = int(
-        st.session_state.get("diagnosis_customer_id", int(scored["id"].iloc[0]))
-    )
-    if "diagnosis_customer_id_widget" not in st.session_state:
-        st.session_state["diagnosis_customer_id_widget"] = default_customer_id
-    selected_customer_id = int(
-        st.number_input(
-            "sealed Test 고객 ID",
-            min_value=int(scored["id"].min()),
-            max_value=int(scored["id"].max()),
-            step=1,
-            key="diagnosis_customer_id_widget",
+    if "diagnosis_customer_id_input" not in st.session_state:
+        st.session_state["diagnosis_customer_id_input"] = str(
+            st.session_state.get("diagnosis_customer_id", "")
         )
+    with st.form("existing_customer_lookup"):
+        st.text_input(
+            "sealed Test 고객 ID",
+            key="diagnosis_customer_id_input",
+            placeholder="예: 54684",
+        )
+        lookup_submitted = st.form_submit_button(
+            "고객 조회",
+            type="primary",
+            width="stretch",
+        )
+
+    if lookup_submitted:
+        lookup_value = st.session_state["diagnosis_customer_id_input"].strip()
+        try:
+            lookup_customer_id = int(lookup_value)
+        except ValueError:
+            lookup_customer_id = None
+        lookup_match = (
+            scored[scored["id"].eq(lookup_customer_id)]
+            if lookup_customer_id is not None
+            else scored.iloc[0:0]
+        )
+        if lookup_match.empty:
+            st.session_state["diagnosis_lookup_error"] = (
+                "sealed Test에 포함된 고객 ID가 아닙니다. 숫자로 된 고객 ID를 다시 확인해주세요."
+            )
+        else:
+            selected_customer_id = int(lookup_customer_id)
+            st.session_state["diagnosis_customer_id"] = selected_customer_id
+            st.session_state["diagnosis_lookup_error"] = ""
+
+    lookup_error = st.session_state.get("diagnosis_lookup_error", "")
+    if lookup_error:
+        st.error(lookup_error)
+
+    selected_customer_id = st.session_state.get("diagnosis_customer_id")
+    match = (
+        scored[scored["id"].eq(int(selected_customer_id))]
+        if selected_customer_id is not None
+        else scored.iloc[0:0]
     )
-    match = scored[scored["id"].eq(selected_customer_id)]
-    if match.empty:
-        st.error("sealed Test에 포함된 고객 ID가 아닙니다.")
-    else:
+    if not match.empty:
         selected_row = match.iloc[0]
         st.markdown("##### 2. 고객 정보")
         st.dataframe(
@@ -566,16 +659,24 @@ if expected_mode == "group":
     group_figure.update_layout(height=370, margin=dict(l=0, r=10, t=5, b=5))
     st.plotly_chart(group_figure, width="stretch")
 
-    st.markdown("#### 집단 SHAP에 따른 권장 액션")
-    st.caption(
-        "위험 증가 방향의 집단 SHAP 상위 3개를 캠페인 가설로 번역했습니다. "
-        "집단 SHAP은 평균적인 예측 근거이며 모든 구성원의 개인 원인이나 개입 효과를 의미하지 않습니다."
-    )
+    group_probability = float(group_explanation["prediction"])
+    if group_probability >= threshold:
+        st.markdown("#### 집단 SHAP에 따른 권장 액션")
+        st.caption(
+            "위험 증가 방향의 집단 SHAP 상위 3개를 캠페인 가설로 번역했습니다. "
+            "집단 SHAP은 평균적인 예측 근거이며 모든 구성원의 개인 원인이나 개입 효과를 의미하지 않습니다."
+        )
+    else:
+        st.markdown("#### 집단 관리 제안")
+        st.caption(
+            "집단 평균 예측확률이 운영 기준보다 낮아 Top 3 유지 캠페인 대신 모니터링 원칙을 제시합니다."
+        )
     render_action_cards(
         build_group_action_plan(
             profile=profile,
-            group_probability=float(group_explanation["prediction"]),
+            group_probability=group_probability,
             shap_frame=group_shap,
+            threshold=threshold,
         )
     )
     st.warning(
@@ -650,12 +751,18 @@ with explanation_col:
 st.markdown(
     "#### 분석 근거에 따른 권장 액션"
     if probability >= threshold
-    else "#### 위험 상승 시 확인할 항목"
+    else "#### 관리 제안"
 )
-st.caption(
-    "위험 증가 방향의 개별 SHAP 상위 3개를 고객 입력값과 연결해 상담 가설과 액션으로 번역했습니다. "
-    "SHAP 기여도는 예측 근거이며 실제 이탈 원인이나 개입 효과를 증명하지 않습니다."
-)
+if probability >= threshold:
+    st.caption(
+        "위험 증가 방향의 개별 SHAP 상위 3개를 고객 입력값과 연결해 상담 가설과 액션으로 번역했습니다. "
+        "SHAP 기여도는 예측 근거이며 실제 이탈 원인이나 개입 효과를 증명하지 않습니다."
+    )
+else:
+    st.caption(
+        "예측확률이 운영 기준보다 낮으므로 즉시 유지 상담이나 혜택을 권하지 않습니다. "
+        "SHAP 그래프는 현재 예측을 이해하기 위한 참고 정보입니다."
+    )
 actions = build_action_plan(
     customer=customer,
     probability=probability,

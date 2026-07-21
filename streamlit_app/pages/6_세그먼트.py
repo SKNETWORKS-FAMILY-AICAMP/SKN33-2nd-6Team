@@ -5,17 +5,52 @@ import pandas as pd
 import plotly.express as px
 import streamlit as st
 
-from common import ARTIFACT_DIR, page_header, render_workflow
+from common import ARTIFACT_DIR, get_scored_customers, page_header, render_workflow
 
 
 page_header(
     "CUSTOMER WORKFLOW · STEP 1",
-    "세그먼트 차이를 실행 전략으로 연결합니다",
-    "어느 집단의 이탈률이 높고 모델이 어디에서 놓치는지 확인한 뒤, 캠페인과 모니터링 방식을 구분합니다.",
+    "고객을 유형별로 나누어 이탈이 많이 발생하는 집단을 확인합니다",
+    "연령대·지역·이용상품 수·성별·활동 여부별 실제 이탈과 모델 탐지·누락을 비교합니다.",
 )
 render_workflow(1)
 
 comparison_dir = ARTIFACT_DIR / "v2_comparison"
+
+
+def _safe_ratio(numerator: int, denominator: int) -> float:
+    return float(numerator / denominator) if denominator else 0.0
+
+
+def _activity_segment_frame() -> pd.DataFrame:
+    """Calculate activity-segment metrics from the sealed Test predictions."""
+
+    scored = get_scored_customers()
+    rows: list[dict] = []
+    for value, label in [(0, "비활성"), (1, "활성")]:
+        group = scored[scored["IsActiveMember"].eq(value)]
+        actual = group["Exited"].astype(int)
+        predicted = group["management_target"].astype(int)
+        tp = int(((actual == 1) & (predicted == 1)).sum())
+        fp = int(((actual == 0) & (predicted == 1)).sum())
+        fn = int(((actual == 1) & (predicted == 0)).sum())
+        tn = int(((actual == 0) & (predicted == 0)).sum())
+        precision = _safe_ratio(tp, tp + fp)
+        recall = _safe_ratio(tp, tp + fn)
+        rows.append(
+            {
+                "활성회원 여부": label,
+                "표본수": len(group),
+                "실제이탈률": float(actual.mean()),
+                "Recall": recall,
+                "Precision": precision,
+                "F1": _safe_ratio(2 * precision * recall, precision + recall),
+                "Accuracy": _safe_ratio(tp + tn, len(group)),
+            }
+        )
+    return pd.DataFrame(rows)
+
+
 CONFIG = {
     "연령대": {
         "file": "segment_age_comparison.csv",
@@ -24,7 +59,6 @@ CONFIG = {
         "actions": [
             ("50–59세", "실제 이탈률이 가장 높아 선제 상담과 유지 혜택 검토의 우선순위를 높입니다."),
             ("18–29세", "Recall이 낮아 모델 알림만 의존하지 말고 불만 접수·활동 급감 같은 별도 신호를 함께 모니터링합니다."),
-            ("전 연령", "연령은 변경할 수 없는 특성이므로 차별 기준이 아니라 채널·시간대 선택에만 활용합니다."),
         ],
     },
     "지역": {
@@ -54,15 +88,26 @@ CONFIG = {
         "actions": [
             ("성능 격차", "Recall·Precision 차이를 정기적으로 확인해 한 집단에서 알림이 과도하거나 부족하지 않은지 점검합니다."),
             ("운영 원칙", "성별을 차등 혜택이나 서비스 거절 기준으로 사용하지 않습니다."),
-            ("원인 조사", "차이가 지속되면 상품 구성·채널 이용·데이터 생성 과정의 구조적 차이를 조사합니다."),
+        ],
+    },
+    "활동 여부": {
+        "file": None,
+        "column": "활성회원 여부",
+        "order": ["비활성", "활성"],
+        "actions": [
+            ("비활성 고객", "실제 이탈과 탐지 규모를 함께 확인하고 최근 이용 중단 이유·채널 불편·미해결 문의를 우선 점검합니다."),
+            ("활성 고객", "활동 중이어도 운영 기준을 넘는 고객은 상품 경험·비용·숨은 불만을 개별 진단합니다."),
         ],
     },
 }
 
 choice = st.selectbox("분석할 세그먼트", list(CONFIG))
 config = CONFIG[choice]
-frame = pd.read_csv(comparison_dir / config["file"])
-frame = frame[frame["모델"].str.startswith("v2")].reset_index(drop=True)
+if config["file"] is None:
+    frame = _activity_segment_frame()
+else:
+    frame = pd.read_csv(comparison_dir / config["file"])
+    frame = frame[frame["모델"].str.startswith("v2")].reset_index(drop=True)
 segment_col = config["column"]
 
 # The source artifact stores rates. Reconstruct integer confusion counts so the
@@ -136,7 +181,7 @@ st.markdown("#### 분석 결과에 따른 실행 제안")
 for title, description in config["actions"]:
     st.markdown(f"- **{title}** · {description}")
 
-with st.expander("세그먼트별 상세 수치"):
+with st.expander("세그먼트별 상세 수치", expanded=True):
     detail = frame[
         [
             segment_col,
@@ -173,5 +218,6 @@ with st.expander("세그먼트별 상세 수치"):
 
 st.caption(
     "세그먼트 수치는 sealed Test에서 확인한 진단 결과입니다. 집단 차이는 원인 자체가 아니며, "
-    "캠페인 설계와 공정성 점검을 위한 신호로 사용합니다."
+    "캠페인 설계와 공정성 점검을 위한 신호로 사용합니다. 연령·성별·지역은 차등 혜택이나 "
+    "불이익 기준이 아니라 서비스 경험 분석과 공정성 점검에만 활용합니다."
 )
