@@ -110,8 +110,8 @@ else:
     frame = frame[frame["모델"].str.startswith("v2")].reset_index(drop=True)
 segment_col = config["column"]
 
-# The source artifact stores rates. Reconstruct integer confusion counts so the
-# three bars share the same unit and can be compared directly.
+# The source artifact stores rates. Reconstruct integer confusion counts for
+# the summary cards and detailed table.
 frame["실제 이탈자 수"] = np.rint(frame["표본수"] * frame["실제이탈률"]).astype(int)
 frame["탐지한 이탈자 수"] = np.rint(
     frame["실제 이탈자 수"] * frame["Recall"]
@@ -126,55 +126,58 @@ frame["놓친 이탈자 수"] = (
 ).clip(lower=0)
 
 most_churn = frame.loc[frame["실제 이탈자 수"].idxmax()]
-most_detected = frame.loc[frame["탐지한 이탈자 수"].idxmax()]
-most_missed = frame.loc[frame["놓친 이탈자 수"].idxmax()]
+highest_churn_rate = frame.loc[frame["실제이탈률"].idxmax()]
 
 m1, m2, m3 = st.columns(3)
 m1.metric(
-    "실제 이탈자 최다 집단",
+    "이탈자 최다 집단",
     str(most_churn[segment_col]),
     f"{int(most_churn['실제 이탈자 수']):,}명",
 )
 m2.metric(
-    "탐지 이탈자 최다 집단",
-    str(most_detected[segment_col]),
-    f"{int(most_detected['탐지한 이탈자 수']):,}명",
+    "실제 이탈률 최고 집단",
+    str(highest_churn_rate[segment_col]),
 )
 m3.metric(
-    "놓친 이탈자 최다 집단",
-    str(most_missed[segment_col]),
-    f"{int(most_missed['놓친 이탈자 수']):,}명",
-    delta_color="inverse",
+    "최고 이탈률",
+    f"{highest_churn_rate['실제이탈률']:.1%}",
+    f"표본 {int(highest_churn_rate['표본수']):,}명",
+    delta_color="off",
 )
 
-st.markdown("#### 실제 이탈자와 모델 탐지 결과 · 고객 수")
+frame["실제 이탈률"] = frame["실제 이탈자 수"] / frame["표본수"]
+frame["탐지 이탈률"] = frame["탐지한 이탈자 수"] / frame["표본수"]
+frame["이탈 예측률"] = frame["이탈 예측자 수"] / frame["표본수"]
+
+st.markdown("#### 실제 이탈과 모델 탐지 결과 · 비율")
 plot = frame.melt(
     id_vars=[segment_col, "표본수"],
-    value_vars=["실제 이탈자 수", "탐지한 이탈자 수", "이탈 예측자 수"],
+    value_vars=["실제 이탈률", "탐지 이탈률", "이탈 예측률"],
     var_name="구분",
-    value_name="고객 수",
+    value_name="비율",
 )
 figure = px.bar(
     plot,
     x=segment_col,
-    y="고객 수",
+    y="비율",
     color="구분",
     barmode="group",
     category_orders={segment_col: config["order"]},
     color_discrete_map={
-        "실제 이탈자 수": "#d98e4e",
-        "탐지한 이탈자 수": "#287a70",
-        "이탈 예측자 수": "#6d78a8",
+        "실제 이탈률": "#d98e4e",
+        "탐지 이탈률": "#287a70",
+        "이탈 예측률": "#6d78a8",
     },
-    labels={segment_col: choice, "고객 수": "고객 수(명)"},
-    text_auto=",.0f",
+    labels={segment_col: choice, "비율": "비율(%)"},
+    text_auto=".1%",
 )
-figure.update_yaxes(tickformat=",")
+figure.update_yaxes(tickformat=".0%")
 figure.update_layout(height=410, legend_title_text="", margin=dict(t=10))
 st.plotly_chart(figure, width="stretch")
 st.info(
-    "실제 이탈자 수는 관측된 이탈 고객, 탐지한 이탈자 수는 그중 모델이 잡은 고객(TP), "
-    "이탈 예측자 수는 모델이 관리 대상으로 분류한 전체 고객(TP+FP)입니다."
+    "각 비율은 해당 세그먼트의 전체 고객 수를 기준으로 계산합니다. 실제 이탈률은 관측된 이탈 고객, "
+    "탐지 이탈률은 모델이 잡은 실제 이탈 고객(TP), 이탈 예측률은 모델이 관리 대상으로 분류한 "
+    "전체 고객(TP+FP)의 비율입니다."
 )
 
 st.markdown("#### 분석 결과에 따른 실행 제안")
