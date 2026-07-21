@@ -2,6 +2,15 @@
 
 > 은행 CRM·고객 유지 담당자가 전체 이탈 현황을 파악하고, 한정된 상담 인력을 위험도가 높은 고객에게 우선 배분하며, 집단·개인별 예측 근거에 맞춘 유지 활동을 설계하도록 돕는 의사결정 지원 프로젝트입니다.
 
+## 팀 소개
+
+| 이름 | 역할 | 담당 |
+| --- | --- | --- |
+| 송지섭 | Project Manager | 프로젝트 기획·일정 관리, 초안 설계 및 팀 협업 조율 |
+| 채수환 | ML / Backend | 모델 학습·검증, Streamlit 서비스 메인 개발 |
+| 김나은 | Product Design | Streamlit UI/UX 디자인, 서비스 화면 베이스 제작 |
+| 김길환 | Presentation | 프로젝트 발표 총괄, 발표자료 기획 및 스토리라인 설계 |
+
 ## 한눈에 보기
 
 | 항목 | 최종 내용 |
@@ -49,44 +58,9 @@ v2에서는 다음 원칙으로 전 과정을 다시 설계했습니다.
 
 ## 2. 데이터 설명
 
-### 2.1 Data Card
+Kaggle Playground Series S4E1 은행 고객 이탈 데이터(`data/raw/train.csv`, 165,034행 × 14열)를 사용했습니다. Target은 `Exited`(1=이탈, 0=유지)이며, 클래스는 유지 130,113명(78.84%)·이탈 34,921명(21.16%)입니다. 모델 입력은 식별자 성격의 `id`·`CustomerId`·`Surname`을 제외한 10개 원본 변수입니다.
 
-| 항목 | 내용 |
-| --- | --- |
-| 데이터 이름 | Binary Classification with a Bank Churn Dataset |
-| 출처 | [Kaggle Playground Series S4E1](https://www.kaggle.com/competitions/playground-series-s4e1) |
-| 파일 | data/raw/train.csv |
-| 크기 | 165,034행 × 14열 |
-| 분석 단위 | 고객 레코드 1행 |
-| Target | Exited |
-| 클래스 | 유지 130,113명(78.84%) · 이탈 34,921명(21.16%) |
-| 결측 | 0건 |
-| 완전 중복행 | 0건 |
-| 데이터 성격 | 원 은행 이탈 데이터의 분포를 학습한 생성모델 기반 합성 데이터 |
-| 예측 시점 | 날짜 정보가 없는 정적 스냅샷이므로 “현재 정보 기준 위험 분류”로 해석 |
-
-“원본 1만 고객을 단순히 16만 행으로 복제했다”는 생성 이력은 확인되지 않았으므로 전제로 사용하지 않습니다. CustomerId가 반복된다는 관찰과 합성 데이터라는 공식 설명만 구분해 기록합니다.
-
-### 2.2 컬럼 명세
-
-| 컬럼 | 유형 | 의미 | 사용 |
-| --- | --- | --- | --- |
-| id | 식별 | 행 식별 번호 | 제외 |
-| CustomerId | 식별 | 고객 식별값 | 제외 |
-| Surname | 식별/문자 | 성씨 | 제외 |
-| CreditScore | 수치 | 신용점수(350~850) | 사용 |
-| Geography | 범주 | France/Germany/Spain | 사용 |
-| Gender | 범주 | Female/Male | 사용 |
-| Age | 수치 | 연령(18~92) | 사용 |
-| Tenure | 수치 | 거래기간(0~10) | 사용 |
-| Balance | 수치 | 계좌잔액 | 사용 |
-| NumOfProducts | 수치 | 이용 상품 수(1~4) | 사용 |
-| HasCrCard | 이진 | 신용카드 보유 여부 | 사용 |
-| IsActiveMember | 이진 | 활성회원 여부 | 사용 |
-| EstimatedSalary | 수치 | 추정연봉 | 사용 |
-| Exited | Target | 1=이탈, 0=유지 | 정답 |
-
-CustomerId는 23,221개의 값이 165,034행에 반복되고 한 ID가 최대 121회 등장합니다. Surname도 2,797개 값이 반복됩니다. 이 반복 구조가 실제 동일 고객을 뜻하는지 생성 과정에서 재사용된 값인지 확인할 수 없어, 두 컬럼 모두 모델 입력과 최종 CV 분할 기준에서 제외했습니다.
+데이터 출처와 라이선스, 컬럼별 자료형·의미, 결측·중복·이상값 점검, `CustomerId` 반복 구조 검토 등 상세 내용은 [데이터 전처리 결과서](./reports/preprocessing_report.md)를 참고합니다.
 
 ## 3. 평가 지표와 우선순위
 
@@ -147,7 +121,7 @@ flowchart LR
 - Calibration 데이터에서 보정법을 비교한 뒤 같은 데이터로 threshold를 찾지 않았습니다.
 - CustomerId Group CV도 탐색했지만 “반복 ID=동일 고객”이라는 생성 가정을 확인할 수 없어 최종 절차에서는 ordinary Stratified CV를 채택했습니다.
 
-## 5. EDA와 전처리
+## 5. EDA
 
 ### 5.1 주요 EDA
 
@@ -164,16 +138,7 @@ flowchart LR
 
 연령은 단순 선형이 아니라 50대에서 위험이 정점에 가까운 형태를 보였습니다. Sealed Test에서 실제 이탈률은 18~29세 8.27%, 30~39세 10.90%, 40~49세 35.18%, 50~59세 60.60%, 60세 이상 34.25%였습니다.
 
-### 5.2 전처리
-
-- 원본을 분리한 뒤 전처리기를 train fold에만 fit했습니다.
-- 결측은 없지만 재사용 안정성을 위해 수치형 median, 범주형 most_frequent imputer를 Pipeline에 포함했습니다.
-- LightGBM·XGBoost·선형 모델은 Geography와 Gender를 OneHotEncoder(handle_unknown="ignore")로 처리했습니다.
-- Logistic Regression·KNN·Linear SVM만 수치형 StandardScaler를 사용했습니다.
-- 트리 모델에는 불필요한 스케일링을 적용하지 않았습니다.
-- CatBoost는 Geography와 Gender를 native categorical feature로 전달했습니다.
-- SMOTE와 전체 데이터 사전 스케일링은 사용하지 않았습니다.
-- id, CustomerId, Surname은 production 모델에서 제외했습니다.
+전처리 결정과 근거(결측·이상값 처리, 인코딩, 스케일링, SMOTE 미적용 사유 등)와 Pipeline 구성 순서는 [데이터 전처리 결과서](./reports/preprocessing_report.md)에 정리했습니다.
 
 ## 6. 모델 개발 전 과정
 
@@ -394,8 +359,8 @@ SHAP은 예측 근거이지 이탈의 원인이나 개입 효과가 아닙니다
 | --- | --- | --- |
 | 서비스 안내 | 무엇을 어떤 순서로 보면 되는가? | 목적, 3단계 고객 관리 흐름, sealed Test 진단 고객 요약, 핵심 운영 기준 |
 | 세그먼트 전략 | 어느 집단에서 이탈이 많고 어디에서 놓치는가? | 연령·지역·성별·상품수·활동 여부별 실제/탐지/누락 현황과 대응 방향 |
-| 고객 이탈 진단 | 선택한 집단·개인·신규 고객은 왜 위험한가? | 집단 필터와 목록, ID 조회, 신규 입력, 앙상블 SHAP, 권장 액션 |
-| 고위험군 관리 대상 | 누구에게 먼저 연락할 것인가? | 전체 예측확률, 위험 순위, 관리 대상 목록, 개인 진단 연결 |
+| 고객 이탈 진단 | 선택한 집단·개인·신규 고객은 왜 위험한가? | 집단 필터와 목록(CSV 다운로드, 행 선택 시 개인 진단 이동), ID 조회, 신규 입력, 앙상블 SHAP, 권장 액션 |
+| 고위험군 관리 대상 | 누구에게 먼저 연락할 것인가? | 전체 예측확률, 위험 순위, 관리 대상 목록(CSV 다운로드, 행 선택 시 개인 진단 이동), 정렬·표시 인원 조정 |
 | 모델 설명 | 모델은 전반적으로 무엇을 보는가? | 전역 permutation SHAP와 해석 주의 |
 | 성능과 운영 기준 | threshold와 상담 인원을 어떻게 정할 것인가? | ROC/PR/Brier, 정책별 threshold, Precision-Recall, Top-K |
 | 분석 과정 | 이 모델을 어떻게 만들고 검증했는가? | 분리·baseline·튜닝·앙상블·보정·Test 흐름 |
