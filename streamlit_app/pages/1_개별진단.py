@@ -92,7 +92,9 @@ def _render_checkbox_group(
     with label_col:
         st.markdown(f"**{label}**")
     with option_col:
-        columns = st.columns(len(options) + 1)
+        option_count = len(options) + 1
+        layout_columns = st.columns(6)
+        columns = layout_columns[:option_count]
         with columns[0]:
             st.checkbox(
                 "전체",
@@ -530,43 +532,128 @@ else:
     geography_options = sorted(raw["Geography"].dropna().unique().tolist())
     gender_options = sorted(raw["Gender"].dropna().unique().tolist())
 
-    with st.form("manual_v2_customer_diagnosis"):
-        left, right = st.columns(2)
-        with left:
-            st.markdown("**고객 기본 정보**")
-            age = st.slider("연령", 18, 92, int(defaults["Age"]))
-            gender = st.selectbox("성별", gender_options)
-            geography = st.selectbox("지역", geography_options)
-            credit_score = st.slider(
-                "신용점수", 350, 850, int(defaults["CreditScore"])
+    scenario_presets = {
+        "general": {
+            "Age": int(defaults["Age"]), "Gender": defaults["Gender"],
+            "Geography": defaults["Geography"], "CreditScore": int(defaults["CreditScore"]),
+            "Balance": float(defaults["Balance"]), "EstimatedSalary": float(defaults["EstimatedSalary"]),
+            "Tenure": int(defaults["Tenure"]), "NumOfProducts": int(defaults["NumOfProducts"]),
+            "HasCrCard": int(defaults["HasCrCard"]), "IsActiveMember": int(defaults["IsActiveMember"]),
+        },
+        "stable": {
+            "Age": 35, "Gender": "Male", "Geography": "France", "CreditScore": 760,
+            "Balance": 90000.0, "EstimatedSalary": 100000.0, "Tenure": 7,
+            "NumOfProducts": 2, "HasCrCard": 1, "IsActiveMember": 1,
+        },
+        "attention": {
+            "Age": 52, "Gender": "Female", "Geography": "Germany", "CreditScore": 590,
+            "Balance": 125000.0, "EstimatedSalary": 85000.0, "Tenure": 2,
+            "NumOfProducts": 1, "HasCrCard": 0, "IsActiveMember": 0,
+        },
+    }
+    scenario_labels = {
+        "general": "\uc77c\ubc18 \uace0\uac1d",
+        "stable": "\uc548\uc815 \uace0\uac1d",
+        "attention": "\uc774\ud0c8 \uc8fc\uc758 \uace0\uac1d",
+        "manual": "\uc9c1\uc811 \uc785\ub825",
+    }
+    scenario = st.radio(
+        "\u26a1 \ube60\ub978 \uc2dc\ub098\ub9ac\uc624",
+        list(scenario_labels),
+        format_func=scenario_labels.get,
+        horizontal=True,
+        key="manual_customer_scenario",
+        help="\uc2dc\ub098\ub9ac\uc624\ub97c \uc120\ud0dd\ud55c \ub4a4 \uc6d0\ud558\ub294 \uac12\uc744 \uc9c1\uc811 \uc218\uc815\ud560 \uc218 \uc788\uc2b5\ub2c8\ub2e4.",
+    )
+    if st.session_state.get("manual_customer_scenario_applied") != scenario:
+        if scenario in scenario_presets:
+            for feature, value in scenario_presets[scenario].items():
+                st.session_state[f"manual_{feature}"] = value
+        st.session_state["manual_customer_scenario_applied"] = scenario
+
+    input_panel, guide_panel = st.columns([1.8, 1], gap="medium")
+    with input_panel:
+        with st.form("manual_v2_customer_diagnosis"):
+            st.markdown(
+                '<div class="manual-section-title"><span class="manual-section-icon">&#9817;</span>\uc2e0\uaddc \uace0\uac1d \uc815\ubcf4 \uc785\ub825</div>',
+                unsafe_allow_html=True,
             )
-            tenure = st.slider("거래기간(년)", 0, 10, int(defaults["Tenure"]))
-        with right:
-            st.markdown("**이용 및 재무 정보**")
-            balance = st.number_input(
-                "계좌잔액", 0.0, 250_000.0, float(defaults["Balance"]), step=1_000.0
+            st.markdown('<div class="manual-row-label">\uae30\ubcf8 \uc815\ubcf4</div>', unsafe_allow_html=True)
+            basic_1, basic_2, basic_3, basic_4 = st.columns(4)
+            with basic_1:
+                age = st.number_input("\uc5f0\ub839", 18, 92, key="manual_Age")
+            with basic_2:
+                gender = st.selectbox("\uc131\ubcc4", gender_options, key="manual_Gender")
+            with basic_3:
+                geography = st.selectbox("\uc9c0\uc5ed", geography_options, key="manual_Geography")
+            with basic_4:
+                credit_score = st.number_input("\uc2e0\uc6a9\uc810\uc218", 350, 850, key="manual_CreditScore")
+
+            st.markdown('<div class="manual-row-label">\uae08\uc735 \ud604\ud669</div>', unsafe_allow_html=True)
+            finance_1, finance_2 = st.columns(2)
+            with finance_1:
+                balance = st.number_input(
+                    "\uacc4\uc88c\uc794\uc561", 0.0, 250_000.0, step=1_000.0, key="manual_Balance"
+                )
+            with finance_2:
+                salary = st.number_input(
+                    "\ucd94\uc815\uc5f0\ubd09", 0.0, 250_000.0, step=1_000.0,
+                    key="manual_EstimatedSalary",
+                )
+
+            st.markdown('<div class="manual-row-label">\uac70\ub798 \uad00\uacc4</div>', unsafe_allow_html=True)
+            relation_1, relation_2, relation_3, relation_4 = st.columns(4)
+            with relation_1:
+                tenure = st.number_input("\uac70\ub798\uae30\uac04(\ub144)", 0, 10, key="manual_Tenure")
+            with relation_2:
+                num_products = st.selectbox(
+                    "\uc774\uc6a9\uc0c1\ud488 \uc218", [1, 2, 3, 4], key="manual_NumOfProducts"
+                )
+            with relation_3:
+                has_card = st.selectbox(
+                    "\uc2e0\uc6a9\uce74\ub4dc \ubcf4\uc720", [1, 0],
+                    format_func=lambda value: "\ubcf4\uc720" if value else "\ubbf8\ubcf4\uc720",
+                    key="manual_HasCrCard",
+                )
+            with relation_4:
+                is_active = st.selectbox(
+                    "\ud65c\uc131\ud68c\uc6d0 \uc5ec\ubd80", [1, 0],
+                    format_func=lambda value: "\ud65c\uc131" if value else "\ube44\ud65c\uc131",
+                    key="manual_IsActiveMember",
+                )
+
+            geography_label = {
+                "France": "\ud504\ub791\uc2a4", "Germany": "\ub3c5\uc77c", "Spain": "\uc2a4\ud398\uc778"
+            }.get(geography, geography)
+            st.markdown(
+                f'<div class="manual-summary">{int(age)}\uc138 &nbsp;&middot;&nbsp; '
+                f'{"\uc5ec\uc131" if gender == "Female" else "\ub0a8\uc131"} &nbsp;&middot;&nbsp; '
+                f'{geography_label} &nbsp;&middot;&nbsp; \uc2e0\uc6a9\uc810\uc218 {int(credit_score)} '
+                f'&nbsp;&middot;&nbsp; \uc0c1\ud488 {int(num_products)}\uac1c &nbsp;&middot;&nbsp; '
+                f'{"\ud65c\uc131 \ud68c\uc6d0" if is_active else "\ube44\ud65c\uc131 \ud68c\uc6d0"}</div>',
+                unsafe_allow_html=True,
             )
-            num_products = st.slider(
-                "이용상품 수", 1, 4, int(defaults["NumOfProducts"])
+            submitted = st.form_submit_button(
+                "\uc774\ud0c8 \uc704\ud5d8 \ubd84\uc11d \ubc0f \uad8c\uc7a5 \uc561\uc158 \ubcf4\uae30  \u2192",
+                type="primary",
+                width="stretch",
             )
-            has_card = st.selectbox(
-                "신용카드 보유", [1, 0], format_func=lambda value: "보유" if value else "미보유"
+
+    with guide_panel:
+        with st.container(border=True):
+            st.markdown(
+                '<div class="manual-section-title"><span class="manual-section-icon">&#9635;</span>\uc785\ub825 \uac00\uc774\ub4dc</div>',
+                unsafe_allow_html=True,
             )
-            is_active = st.selectbox(
-                "활성회원 여부", [1, 0], format_func=lambda value: "활성" if value else "비활성"
+            st.markdown('<div class="guide-card"><strong>\uc2e0\uc6a9\uc810\uc218</strong> — \ub192\uc744\uc218\ub85d \uc77c\ubc18\uc801\uc73c\ub85c \uc2e0\uc6a9 \uc0c1\ud0dc\uac00 \uc591\ud638\ud569\ub2c8\ub2e4.</div>', unsafe_allow_html=True)
+            st.markdown('<div class="guide-card"><strong>\ud65c\uc131 \ud68c\uc6d0</strong> — \ucd5c\uadfc \uac70\ub798 \ud65c\ub3d9 \uc5ec\ubd80\ub97c \uc758\ubbf8\ud569\ub2c8\ub2e4.</div>', unsafe_allow_html=True)
+            st.markdown('<div class="guide-card"><strong>\uc774\uc6a9\uc0c1\ud488 \uc218</strong> — \uc608\uae08·\uce74\ub4dc \ub4f1 \uc774\uc6a9 \uc911\uc778 \uc0c1\ud488 \uc218\uc785\ub2c8\ub2e4.</div>', unsafe_allow_html=True)
+            st.markdown('<div class="guide-card"><strong>\uc785\ub825 \ubc94\uc704</strong> — \ubaa8\ub378 \ud559\uc2b5 \ub370\uc774\ud130 \ubc94\uc704 \uc548\uc5d0\uc11c \uc124\uc815\ub429\ub2c8\ub2e4.</div>', unsafe_allow_html=True)
+            st.markdown(
+                f'<div class="model-guide"><span class="model-guide-badge">v2</span>'
+                f'\uc559\uc0c1\ube14 &nbsp;&middot;&nbsp; \uc6b4\uc601 \uae30\uc900 {format_probability(threshold)}</div>',
+                unsafe_allow_html=True,
             )
-            salary = st.number_input(
-                "추정연봉",
-                0.0,
-                250_000.0,
-                float(defaults["EstimatedSalary"]),
-                step=1_000.0,
-            )
-        submitted = st.form_submit_button(
-            "신규 고객 진단 및 권장 액션 보기",
-            type="primary",
-            width="stretch",
-        )
 
     if submitted:
         st.session_state["diagnosis_request"] = {
