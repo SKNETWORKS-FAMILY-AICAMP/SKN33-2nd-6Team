@@ -175,7 +175,9 @@ flowchart LR
 
 전처리 결정과 근거(결측·이상값 처리, 인코딩, 스케일링, SMOTE 미적용 사유 등)와 Pipeline 구성 순서는 [데이터 전처리 결과서](./reports/preprocessing_report.md)에 정리했습니다.
 
-## 6. 모델 개발 전 과정
+## 6. 모델 개발과 최종 결과 요약
+
+v2는 다음 순서로 개발했습니다. Test 20%를 가장 먼저 분리해 봉인 → 7개 baseline 모델 비교 → 피처 엔지니어링·변수 선택 실험(원본 10개 유지로 결론) → Optuna 하이퍼파라미터 튜닝 → 앙상블 가중치 탐색(동일가중 채택) → 확률 보정 비교(raw 채택) → 독립 threshold 데이터에서 운영 정책 결정 → Model selection + Calibration 118,824행으로 최종 재학습 후 Sealed Test 1회 평가.
 
 ### 6.1 단계별 실험
 
@@ -191,137 +193,25 @@ flowchart LR
 | 08 | 08_threshold_topk_roi_age.ipynb | threshold·Top-K·ROI·연령 효과·최종 refit·Test 잠금 | 모델과 운영 정책 고정 후 Test 1회 |
 | 설명 | src/explain_v2.py | 최종 앙상블 probability permutation SHAP | 전역·집단·개인 설명을 같은 모델에 연결 |
 
-### 6.2 Baseline 7개 모델
+### 6.2 최종 결과와 v1 대비 채택 근거
 
-Model-selection 105,621행의 동일한 5개 fold에서 비교했습니다. 아래 Accuracy·Precision·Recall·F1은 기본 분류 기준의 참고값이고 선정 우선순위는 ROC-AUC입니다.
-
-| 모델 | ROC-AUC | PR-AUC | F1 |
-| --- | ---: | ---: | ---: |
-| CatBoost | **0.889123** | **0.730314** | 0.631596 |
-| LightGBM | 0.888879 | 0.729988 | 0.638298 |
-| XGBoost | 0.888469 | 0.729287 | 0.638551 |
-| Random Forest | 0.874420 | 0.701525 | 0.616682 |
-| KNN | 0.870148 | 0.696066 | 0.606919 |
-| Linear SVM | 0.819306 | 0.590577 | 0.465643 |
-| Logistic Regression | 0.818867 | 0.594473 | 0.496489 |
-
-세 부스팅 모델의 차이가 작고 서로 다른 학습 구조가 앙상블 다양성을 줄 수 있어 모두 다음 단계로 보냈습니다.
-
-### 6.3 Feature Engineering과 변수 선택
-
-실험한 피처는 AgeBand·AgeSquared 같은 비선형/구간, Geography×Gender·상품수×활동성 같은 상호작용, BalancePerProduct·BalanceSalaryRatio·TenureAgeRatio 같은 비율, 로그 변환 등이었습니다.
-
-최고 결과는 CatBoost ratios/logs ROC-AUC 0.889139로 baseline 대비 +0.000016에 불과했습니다. 트리 모델은 단조 변환, 구간, 단순 상호작용을 자체 분할로 이미 표현할 수 있어 수작업 피처가 새 정보를 거의 더하지 못했습니다. 모든 파생피처를 함께 넣으면 중복 표현과 분할 후보만 늘어 성능이 하락했습니다.
-
-Elastic Net, Lasso, Ridge, Mutual Information, 카이제곱, 효과크기, 트리 gain 선택도 비교했지만 원본 10개를 이기지 못했습니다. 초기 탐색에서 Surname 메타피처가 PR-AUC를 높였으나 반복 합성 구조 의존과 개인정보·일반화 위험 때문에 최종 후보에서 제외했습니다.
-
-“피처 엔지니어링이 성능을 올리지 못했다”는 것도 검증 결과입니다. 이 프로젝트에서는 더 많은 피처보다 누수 없는 검증과 튜닝·앙상블이 더 유효했습니다.
-
-### 6.4 Optuna 하이퍼파라미터 튜닝
-
-Optuna objective는 model-selection partition의 5-fold ROC-AUC만 사용했습니다. Calibration, threshold, Test는 trial 선택에 사용하지 않았습니다.
-
-| 모델 | Baseline ROC-AUC | Tuned ROC-AUC | 변화 | 개선 fold |
-| --- | ---: | ---: | ---: | ---: |
-| XGBoost | 0.888469 | **0.889491** | +0.001022 | 5/5 |
-| CatBoost | 0.889123 | 0.889452 | +0.000329 | 5/5 |
-| LightGBM | 0.888879 | 0.889408 | +0.000529 | 4/5 |
-
-최종 반복 수는 CatBoost 395, LightGBM 624, XGBoost 349입니다. 전체 파라미터와 Optuna study 재현 방법은 [modeling_v2 상세 기록](./notebooks/modeling_v2/MODEL_VALIDATION_V2_DETAILED_KR.md)과 05 노트북에 있습니다.
-
-### 6.5 앙상블
-
-05 OOF에서 탐색한 가중치는 최고 단일 모델보다 약 +0.00022 개선됐습니다. 같은 OOF에서 가중치를 선택한 과적합을 피하려고 06에서 2×5 repeated Stratified CV로 다시 확인했습니다.
-
-| 후보 | ROC-AUC | PR-AUC |
-| --- | ---: | ---: |
-| Cat 0.3 / LGB 0.5 / XGB 0.2 | **0.889779** | **0.731704** |
-| Cat/LGB/XGB 각 1/3 | 0.889762 | 0.731683 |
-| 단일 LightGBM | 0.889662 | 0.731320 |
-
-탐색 가중치가 동일가중보다 ROC-AUC +0.000017만 높아 사전 최소 개선 기준 0.0001을 통과하지 못했습니다. 복잡도와 재현성을 고려해 세 모델 확률의 단순 평균을 채택했습니다.
-
-### 6.6 확률 보정
-
-Calibration reserved 13,203행에서 5-fold cross-fitting으로 비교했습니다.
-
-**확률 보정(calibration)**은 모델이 출력한 점수를 실제 발생 빈도에 맞추는 과정입니다. 예를 들어 예측확률이 20%인 고객 100명을 모았을 때 실제로 약 20명이 이탈한다면 20%라는 숫자가 비교적 잘 보정된 것입니다. 위험 순서를 잘 매기는 모델도 20%를 지나치게 높거나 낮게 출력할 수 있으므로 ROC-AUC와 별도로 확인해야 합니다.
-
-- **raw**: 앙상블이 출력한 원래 확률을 그대로 사용
-- **Platt**: 로지스틱 함수로 확률을 부드럽게 다시 조정
-- **Isotonic**: 정해진 함수 모양 없이 단조 증가 관계를 학습해 더 유연하게 조정
-
-보정은 무조건 추가한다고 좋아지는 단계가 아닙니다. 별도 데이터에서 Brier score와 Log loss가 실제로 개선될 때만 채택합니다.
-
-| 방법 | Brier ↓ | Log loss ↓ | ECE ↓ | PR-AUC | ROC-AUC |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| raw | **0.098762** | **0.321924** | 0.006834 | **0.727861** | **0.887316** |
-| Platt | 0.098795 | 0.322090 | **0.006790** | 0.727580 | 0.887149 |
-| Isotonic | 0.099203 | 0.324567 | 0.006915 | 0.719594 | 0.885210 |
-
-Platt는 ECE만 미세하게 낮았고 Brier와 Log loss가 악화됐습니다. Isotonic은 순위 지표까지 손상했습니다. 따라서 별도 calibrator를 추가하지 않고 raw 앙상블 확률을 사용합니다. Brier score는 필수 장식이 아니라 “20% 예측확률을 실제 20% 위험으로 해석해도 되는지”를 점검하는 확률 품질 지표로 사용했습니다.
-
-### 6.7 Threshold와 운영 정책
-
-Threshold는 모델 성능 자체가 아니라 어떤 고객을 실제 관리 대상으로 지정할지 정하는 운영 기준입니다. 독립 threshold-validation 13,203행에서 여러 정책을 비교했습니다.
-
-| 정책 | Threshold | 대상 비율 | Precision | Recall | F1 |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| 기본 0.5 | 0.50000 | 15.67% | 0.7419 | 0.5494 | 0.6313 |
-| F1 최대 | 0.30857 | 23.99% | 0.6206 | 0.7037 | **0.6595** |
-| Recall 80% 이상 | 0.20781 | 31.38% | 0.5397 | 0.8003 | 0.6447 |
-| FN:FP=3:1 비용 최소 | **0.23210** | **29.28%** | **0.5618** | **0.7774** | **0.6523** |
-| FN:FP=5:1 비용 최소 | 0.14912 | 38.46% | 0.4734 | 0.8604 | 0.6108 |
-
-분석 파이프라인의 최초 봉인 Test 정책은 Recall 80% 이상인 0.20781이었습니다. 이후 팀은 기존 모델과 같은 오류비용 가정으로 비교하고 상담 효율을 높이기 위해, 같은 독립 threshold-validation에서 계산된 FN:FP=3:1 정책 0.23210을 현재 앱 운영 기준으로 채택했습니다. 이 값은 Test에서 재탐색한 값이 아닙니다.
-
-## 7. 최종 모델과 Test 결과
-
-### 7.1 최종 모델 계약
-
-- 피처: 원본 10개
-- 제외: id, CustomerId, Surname
-- 모델: tuned CatBoost + LightGBM + XGBoost
-- 가중치: 각 1/3
-- Calibration: raw
-- 최종 학습: Model selection + Calibration = 118,824행
-- 운영 threshold: 0.2320968952, FN:FP=3:1
-- 모델 SHA-256: 0ef9a30193de747c995dbcdfd7e02e0d5f3f36985f3687bce630b3f93f3a32a6
-
-모델·피처·가중치·보정법이 바뀌면 확률 분포도 달라지므로 threshold를 그대로 재사용하면 안 됩니다.
-
-### 7.2 Threshold와 무관한 확률 성능
-
-| 지표 | Sealed Test |
-| --- | ---: |
-| ROC-AUC | **0.890498** |
-| PR-AUC | **0.731492** |
-| Brier score | **0.097719** |
-| Log loss | **0.318452** |
-
-Threshold-validation ROC-AUC 0.890460과 Test 0.890498이 거의 같아 동일 분포에서 뚜렷한 과적합 징후는 확인되지 않았습니다.
-
-### 7.3 최초 봉인 정책과 현재 앱 정책
-
-| 구분 | Threshold | 대상 비율 | Accuracy | Precision | Recall | F1 |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 최초 Test 평가: Recall 80% 정책 | 0.20781 | 31.14% | 0.81422 | 0.54144 | 0.79696 | 0.64481 |
-| 현재 앱 참고: FN:FP=3:1 정책 | 0.23210 | 28.93% | **0.82701** | **0.56672** | 0.77477 | **0.65461** |
-
-현재 정책은 관리 대상 수를 줄이고 Precision·Accuracy·F1을 높이는 대신 Recall이 약 2.22%p 낮아지는 선택입니다. 정책 변경은 모델을 다시 학습한 것이 아니라 같은 확률을 다른 기준으로 분류한 것입니다.
-
-### 7.4 v1과 v2 비교
-
-동일한 Test 행에서 현재 비용 정책을 적용한 비교입니다.
+동일한 Sealed Test 행에서 현재 비용 정책을 적용한 비교입니다.
 
 | 모델 | ROC-AUC | PR-AUC | Brier ↓ | Precision | Recall | F1 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | v1 RandomForest + Isotonic | 0.88479 | 0.69584 | 0.10122 | 0.55304 | **0.77864** | 0.64673 |
-| **v2 3모델 앙상블** | **0.89050** | **0.73149** | **0.09772** | **0.56672** | 0.77477 | **0.65461** |
+| **v2 3모델 앙상블(채택)** | **0.89050** | **0.73149** | **0.09772** | **0.56672** | 0.77477 | **0.65461** |
 
-v2는 Recall이 0.39%p 낮지만 순위 판별력, 양성 탐지 품질, 확률 품질, Precision과 F1에서 우세합니다. 무엇보다 모델 선정부터 Test까지 역할을 분리한 검증 절차가 더 엄격해 최종 서비스 모델로 채택했습니다. Streamlit의 모델 토글은 제거됐고 v2만 사용합니다.
+v2는 Recall이 0.39%p 낮지만 순위 판별력, 양성 탐지 품질, 확률 품질, Precision과 F1에서 우세합니다. 무엇보다 모델 선정부터 Test까지 데이터 역할을 분리한 검증 절차가 더 엄격해 최종 서비스 모델로 채택했습니다. Streamlit의 모델 토글은 제거됐고 v2만 사용합니다. 최종 모델·threshold 등 핵심 수치는 위 [한눈에 보기](#한눈에-보기) 표를 참고합니다.
 
-## 8. Top-K 상담 인력 전략
+### 6.3 상세 문서
+
+Baseline 7개 모델 비교표, 피처 엔지니어링·변수 선택 실험, Optuna 튜닝 결과, 앙상블 가중치 탐색, 확률 보정 비교, threshold 후보 비교 같은 단계별 세부 수치와 근거는 아래 문서에 정리했습니다.
+
+- 전체 개발·검증 과정: [모델 학습 결과서](./reports/training_report.md)
+- 최종 모델 파일 계약(SHA-256), 하이퍼파라미터, 실행 환경, 신규 고객 추론 재현 코드: [최종 모델 결과서](./reports/final_model_report.md)
+
+## 7. Top-K 상담 인력 전략
 
 현재 운영 threshold와 별도로, 상담 가능 인원이 정해졌다면 예측확률 상위 K%를 직접 선택할 수 있습니다.
 
@@ -335,9 +225,9 @@ v2는 Recall이 0.39%p 낮지만 순위 판별력, 양성 탐지 품질, 확률 
 
 예를 들어 상위 10% 정책은 상담 효율이 높지만 전체 이탈자의 약 60%를 놓칩니다. 상위 30%는 약 79%를 포착하지만 상담 대상 중 비이탈 고객도 늘어납니다. Streamlit “성능과 운영 기준” 화면은 이 트레이드오프를 인력 규모와 함께 보여줍니다.
 
-## 9. SHAP 모델 설명
+## 8. SHAP 모델 설명
 
-### 9.1 SHAP이란? Feature importance와 무엇이 다른가?
+### 8.1 SHAP이란? Feature importance와 무엇이 다른가?
 
 **SHAP**은 한 예측값을 기준확률과 각 Feature의 기여도로 나누어 설명하는 방법입니다. 예를 들어 기준 이탈확률이 20%이고 특정 고객의 최종 확률이 35%라면, 상품 수가 +10%p, 연령이 +8%p, 활동 여부가 -3%p처럼 어떤 값이 확률을 올리고 내렸는지 보여줍니다. 모든 기여도를 기준확률에 더하면 최종 예측확률로 돌아와야 합니다.
 
@@ -351,7 +241,7 @@ v2는 Recall이 0.39%p 낮지만 순위 판별력, 양성 탐지 품질, 확률 
 
 이 프로젝트의 “전역 SHAP 중요도”는 개인별 SHAP의 절댓값을 평균낸 값입니다. 따라서 일반 Feature importance처럼 전체 순위를 보여주면서도, 필요하면 같은 계산 체계로 집단과 개인의 방향·크기까지 내려가 확인할 수 있습니다. 다만 SHAP은 모델이 **무엇을 근거로 예측했는지** 설명할 뿐, 실제 이탈의 원인이나 해당 요인을 바꿨을 때의 효과를 증명하지 않습니다.
 
-### 9.2 왜 permutation SHAP인가
+### 8.2 왜 permutation SHAP인가
 
 최종 예측은 세 모델 확률의 평균이므로 CatBoost 하나만 설명하면 실제 서비스 확률과 설명 대상이 달라집니다. src/explain_v2.py는 최종 bundle.predict_probability을 직접 호출하는 interventional Monte Carlo permutation SHAP을 구현합니다.
 
@@ -365,7 +255,7 @@ v2는 Recall이 0.39%p 낮지만 순위 판별력, 양성 탐지 품질, 확률 
 - 최대 additivity 오차: 2.22e-16
 - Test와 threshold-validation은 SHAP background 생성에 사용하지 않음
 
-### 9.3 전역 중요도
+### 8.3 전역 중요도
 
 | 순위 | Feature | 평균 절대 SHAP | 전체 중요도 비중 |
 | --- | --- | ---: | ---: |
@@ -378,7 +268,7 @@ v2는 Recall이 0.39%p 낮지만 순위 판별력, 양성 탐지 품질, 확률 
 
 Germany의 실제 이탈률이 높더라도 Geography가 항상 1위가 되는 것은 아닙니다. 전역 SHAP은 모든 고객에서 해당 변수가 최종 확률을 평균적으로 얼마나 바꿨는지 측정하며, 상품 수와 연령이 더 큰 변화를 만들었습니다. 특정 Germany 고객의 개별 SHAP에서는 지역 기여가 크게 나타날 수 있습니다.
 
-### 9.4 설명 범위
+### 8.4 설명 범위
 
 - 전역 SHAP: 전체 모델이 어떤 Feature에 많이 의존하는지 설명
 - 집단 SHAP: 선택한 세그먼트의 평균확률이 기준 모집단과 다른 이유 설명
@@ -386,7 +276,7 @@ Germany의 실제 이탈률이 높더라도 Geography가 항상 1위가 되는 �
 
 SHAP은 예측 근거이지 이탈의 원인이나 개입 효과가 아닙니다. 권장 액션은 양(+)의 SHAP 상위 요인을 상담 가설과 확인 항목으로 번역한 것이며, 실제 효과는 개입군·비교군으로 검증해야 합니다.
 
-## 10. Streamlit 서비스
+## 9. Streamlit 서비스
 
 현재 서비스는 v2 최종 모델로 고정되어 있습니다.
 
@@ -402,7 +292,7 @@ SHAP은 예측 근거이지 이탈의 원인이나 개입 효과가 아닙니다
 
 Streamlit은 모델을 다시 학습하지 않습니다. 저장된 v2 artifact를 src/predict_v2.py로 불러와 예측하고 같은 bundle을 SHAP 설명에 사용합니다.
 
-## 11. 프로젝트 구조
+## 10. 프로젝트 구조
 
 ~~~text
 2nd_project_team6/
@@ -445,7 +335,7 @@ Streamlit은 모델을 다시 학습하지 않습니다. 저장된 v2 artifact�
     └── pages/
 ~~~
 
-## 12. 실행
+## 11. 실행
 
 ~~~bash
 git clone https://github.com/naeuneo/2nd_project_team6.git
@@ -456,7 +346,7 @@ streamlit run streamlit_app/app.py
 
 실행 전에 팀 공유 모델 churn_pipeline_v2.joblib을 models/v2/에 배치해야 합니다. 상세한 가상환경, PyCharm, 모델 재현, 오류 해결 방법은 [SETUP_GUIDE.md](./SETUP_GUIDE.md)에 있습니다.
 
-## 13. 재현 자료
+## 12. 재현 자료
 
 `artifacts/v2_comparison`은 손으로 수정하는 고정 표가 아니라 다음 스크립트가 동일한 sealed Test에서 다시 계산한 결과입니다.
 
@@ -466,6 +356,8 @@ python scripts/generate_v2_comparison.py
 
 이 스크립트는 `metrics_comparison.csv`, `topk_comparison.csv`, 연령·성별·지역·상품 수 세그먼트 비교 CSV와 비용정책 확인 자료를 함께 갱신합니다. 활동 여부 세그먼트는 Streamlit이 같은 sealed Test 예측에서 실시간 계산하므로 별도 CSV가 없습니다. 실행에는 비교 대상인 v1 모델 `models/churn_pipeline.joblib`과 재학습 직후의 v2 파일 `notebooks/modeling_v2/final_refit_outputs_roc_auc_v2/final_refit_ensemble.joblib`이 모두 필요합니다. 앱만 실행할 때는 v1 모델이나 이 스크립트가 필요하지 않습니다.
 
+- [모델 학습 결과서](./reports/training_report.md)
+- [최종 모델 결과서](./reports/final_model_report.md)
 - [modeling_v2 실행 안내](./notebooks/modeling_v2/README.md)
 - [모델 재검증 요약](./notebooks/modeling_v2/MODEL_VALIDATION_V2_SUMMARY_KR.md)
 - [모델 재검증 상세 기록](./notebooks/modeling_v2/MODEL_VALIDATION_V2_DETAILED_KR.md)
@@ -476,7 +368,7 @@ python scripts/generate_v2_comparison.py
 - [동일 Test 모델 비교 지표](./artifacts/v2_comparison/metrics_comparison.csv)
 - [앙상블 SHAP manifest](./artifacts/v2_shap/ensemble_shap_manifest.json)
 
-## 14. 한계와 주의사항
+## 13. 한계와 주의사항
 
 1. 합성 데이터에서 얻은 성능이 실제 은행 고객에게 그대로 일반화된다고 볼 수 없습니다.
 2. 날짜와 관찰·결과 기간이 없어 미래 N개월 이탈을 예측하는 모델로 해석할 수 없습니다.
@@ -487,7 +379,7 @@ python scripts/generate_v2_comparison.py
 7. 18~29세, 상품 2개 고객 등 일부 세그먼트에서 Recall이 낮습니다. 전체 평균만으로 취약 집단의 성능을 가리지 않습니다.
 8. SHAP과 세그먼트 차이는 연관성이지 인과관계가 아닙니다.
 
-## 15. Git 협업 원칙
+## 14. Git 협업 원칙
 
 - main에 직접 작업하지 않습니다.
 - 최신 origin/main에서 기능 브랜치를 새로 만듭니다.
@@ -495,7 +387,7 @@ python scripts/generate_v2_comparison.py
 - 모델, 가상환경, API Key, 비밀번호, 불필요한 대용량 중간 산출물은 커밋하지 않습니다.
 - Pull Request에서 전체 앱 실행과 주요 수치를 검토한 뒤 병합합니다.
 
-## 16. 참고
+## 15. 참고
 
 - 데이터: [Kaggle Playground Series S4E1](https://www.kaggle.com/competitions/playground-series-s4e1)
 - 평가 지표: [scikit-learn Model evaluation](https://scikit-learn.org/stable/modules/model_evaluation.html)
