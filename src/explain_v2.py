@@ -48,6 +48,38 @@ class LocalEnsembleExplanation:
         return frame.sort_values("abs_shap", ascending=False).reset_index(drop=True)
 
 
+@dataclass
+class GroupEnsembleExplanation:
+    """Permutation-SHAP explanation of a group's mean ensemble probability."""
+
+    values: np.ndarray
+    base_value: float
+    prediction: float
+    feature_names: tuple[str, ...]
+    population_size: int
+    sample_size: int
+    elapsed_seconds: float
+
+    @property
+    def reconstructed_probability(self) -> float:
+        return float(self.base_value + self.values.sum())
+
+    @property
+    def additivity_error(self) -> float:
+        return float(self.prediction - self.reconstructed_probability)
+
+    def as_frame(self, profile: dict[str, object]) -> pd.DataFrame:
+        frame = pd.DataFrame(
+            {
+                "feature": self.feature_names,
+                "value": [profile[name] for name in self.feature_names],
+                "shap_value": self.values,
+            }
+        )
+        frame["abs_shap"] = frame["shap_value"].abs()
+        return frame.sort_values("abs_shap", ascending=False).reset_index(drop=True)
+
+
 class EnsemblePermutationExplainer:
     """Explain the final v2 probability rather than one ensemble member."""
 
@@ -149,5 +181,90 @@ class EnsemblePermutationExplainer:
         if abs(result.additivity_error) > 1e-10:
             raise RuntimeError(
                 f"앙상블 SHAP additivity 검증 실패: {result.additivity_error:.3e}"
+            )
+        return result
+
+    def explain_group(
+        self,
+        group: pd.DataFrame,
+        population_size: int | None = None,
+        n_permutations: int = 5,
+        random_state: int = 42,
+        callback: ProgressCallback | None = None,
+    ) -> GroupEnsembleExplanation:
+        """Explain the mean probability of a deterministic group sample.
+
+        Each background row is paired with one sampled group member. Along a
+        permutation path, whole feature columns are replaced by the paired
+        group values. The resulting signed contributions therefore explain the
+        difference between the group's sampled mean risk and the reference
+        population mean on the probability scale.
+        """
+
+        if n_permutations < 1:
+            raise ValueError("n_permutations는 1 이상이어야 합니다.")
+        group = self._validate(group, "group")
+        population_size = int(population_size or len(group))
+
+        started = time.perf_counter()
+        rng = np.random.default_rng(random_state)
+        n_background = len(self.background)
+        n_draws = max(n_background, min(len(group), 500))
+        if len(group) >= n_draws:
+            group_indices = rng.choice(len(group), size=n_draws, replace=False)
+        else:
+            group_indices = np.resize(rng.permutation(len(group)), n_draws)
+        background_indices = np.resize(rng.permutation(n_background), n_draws)
+        sampled_group = group.iloc[group_indices].reset_index(drop=True)
+        sampled_background = self.background.iloc[background_indices].reset_index(
+            drop=True
+        )
+
+        n_features = len(self.feature_names)
+        background_prediction = self._predict(sampled_background)
+        group_prediction = self._predict(sampled_group)
+        base_value = float(background_prediction.mean())
+        prediction = float(group_prediction.mean())
+
+        values = np.zeros(n_features, dtype=float)
+        total_paths = int(2 * n_permutations)
+        completed = 0
+        for _ in range(n_permutations):
+            forward = rng.permutation(n_features)
+            for order in (forward, forward[::-1]):
+                current = sampled_background.copy()
+                previous = background_prediction
+                for step, feature_index in enumerate(order):
+                    feature = self.feature_names[int(feature_index)]
+                    current[feature] = sampled_group[feature].to_numpy()
+                    current_prediction = (
+                        group_prediction
+                        if step == n_features - 1
+                        else self._predict(current)
+                    )
+                    values[int(feature_index)] += float(
+                        np.mean(current_prediction - previous)
+                    )
+                    previous = current_prediction
+                completed += 1
+                if callback:
+                    callback(
+                        "path_complete",
+                        {"completed": completed, "total": total_paths},
+                    )
+
+        values /= total_paths
+        result = GroupEnsembleExplanation(
+            values=values,
+            base_value=base_value,
+            prediction=prediction,
+            feature_names=self.feature_names,
+            population_size=population_size,
+            sample_size=min(len(group), n_draws),
+            elapsed_seconds=float(time.perf_counter() - started),
+        )
+        if abs(result.additivity_error) > 1e-10:
+            raise RuntimeError(
+                f"집단 앙상블 SHAP additivity 검증 실패: {result.additivity_error:.3e}"
             )
         return result

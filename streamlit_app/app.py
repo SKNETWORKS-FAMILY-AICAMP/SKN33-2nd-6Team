@@ -31,8 +31,8 @@ def landing() -> None:
         """
         <section class="hero">
           <div class="hero-kicker">CUSTOMER RETENTION DECISION SUPPORT</div>
-          <h1>이탈 가능성을 먼저 발견하고, 다음 행동까지 연결합니다</h1>
-          <p>고객별 이탈확률을 계산하는 데서 끝나지 않고, 관리 대상을 선별하고 원인을 설명한 뒤 상담·재활성화·상품 점검으로 이어지는 의사결정을 지원합니다.</p>
+          <h1>이탈 현황을 분석하고, 관리 타겟과 실행 전략을 연결합니다</h1>
+          <p>전체 이탈 현황을 분석하고 관리 가치와 실행 가능성이 높은 타겟층을 선정한 뒤, 타겟별 이탈 방지 솔루션과 고객 단위 실행까지 이어지는 의사결정을 지원합니다.</p>
         </section>
         """,
         unsafe_allow_html=True,
@@ -41,28 +41,29 @@ def landing() -> None:
     st.markdown("#### 우리가 해결하려는 문제")
     st.write(
         "전체 고객에게 같은 방식으로 연락하면 비용이 커지고, 실제 이탈 고객을 놓치기 쉽습니다. "
-        "이 서비스는 **누구를 먼저 관리할지**, **왜 위험한지**, **어떤 확인부터 시작할지**를 한 흐름으로 제공합니다."
+        "이 서비스는 **어느 타겟층의 이탈 위험이 큰지**, **어떤 솔루션을 적용할지**, "
+        "**실행할 고위험 고객이 누구인지**를 한 흐름으로 제공합니다."
     )
 
     c1, c2, c3 = st.columns(3)
     with c1:
         st.markdown(
-            '<div class="soft-card"><div class="step">STEP 1</div><div class="title">관리 대상 선별</div><div class="body">고객을 이탈확률 순으로 정렬하고 현재 운영 기준을 넘은 고객을 찾습니다.</div></div>',
-            unsafe_allow_html=True,
-        )
-        st.page_link("pages/2_현황.py", label="관리 대상 보기 →", width="stretch")
-    with c2:
-        st.markdown(
-            '<div class="soft-card"><div class="step">STEP 2</div><div class="title">개별 원인 진단</div><div class="body">최종 3모델 앙상블 SHAP으로 고객별 위험 증가·감소 요인을 설명합니다.</div></div>',
-            unsafe_allow_html=True,
-        )
-        st.page_link("pages/1_개별진단.py", label="고객 진단하기 →", width="stretch")
-    with c3:
-        st.markdown(
-            '<div class="soft-card"><div class="step">STEP 3</div><div class="title">실행 전략 결정</div><div class="body">세그먼트 차이와 개별 근거를 바탕으로 상담·재활성화·상품 점검을 제안합니다.</div></div>',
+            '<div class="soft-card"><div class="step">STEP 1</div><div class="title">세그먼트 전략</div><div class="body">연령대·지역·상품 수·성별에 따른 실제 이탈, 모델 탐지와 누락을 비교해 실행 전략을 확인합니다.</div></div>',
             unsafe_allow_html=True,
         )
         st.page_link("pages/6_세그먼트.py", label="세그먼트 전략 보기 →", width="stretch")
+    with c2:
+        st.markdown(
+            '<div class="soft-card"><div class="step">STEP 2</div><div class="title">고객 이탈 진단</div><div class="body">집단·기존 개인·신규 고객을 구분해 앙상블 SHAP 진단과 권장 액션을 확인합니다.</div></div>',
+            unsafe_allow_html=True,
+        )
+        st.page_link("pages/1_개별진단.py", label="고객 이탈 진단하기 →", width="stretch")
+    with c3:
+        st.markdown(
+            '<div class="soft-card"><div class="step">STEP 3</div><div class="title">고위험군 관리 대상</div><div class="body">운영 기준을 넘은 고위험 고객을 우선순위 순으로 확인하고 실제 상담 대상으로 연결합니다.</div></div>',
+            unsafe_allow_html=True,
+        )
+        st.page_link("pages/2_현황.py", label="고위험군 목록 보기 →", width="stretch")
 
     st.divider()
     st.markdown("#### 고정된 최종 모델")
@@ -96,9 +97,9 @@ def landing() -> None:
 pages = {
     "시작": [st.Page(landing, title="서비스 안내", icon="🏠", default=True)],
     "고객 관리 흐름": [
-        st.Page("pages/2_현황.py", title="관리 대상 선별", icon="📋"),
-        st.Page("pages/1_개별진단.py", title="개별 고객 진단", icon="🔎"),
         st.Page("pages/6_세그먼트.py", title="세그먼트 전략", icon="🎯"),
+        st.Page("pages/1_개별진단.py", title="고객 이탈 진단", icon="🔎"),
+        st.Page("pages/2_현황.py", title="고위험군 관리 대상", icon="📋"),
     ],
     "모델 신뢰와 설명": [
         st.Page("pages/4_파라미터비교.py", title="모델 설명", icon="🧭"),
