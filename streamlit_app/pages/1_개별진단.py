@@ -625,12 +625,14 @@ else:
             geography_label = {
                 "France": "\ud504\ub791\uc2a4", "Germany": "\ub3c5\uc77c", "Spain": "\uc2a4\ud398\uc778"
             }.get(geography, geography)
+            gender_label = "\uc5ec\uc131" if gender == "Female" else "\ub0a8\uc131"
+            active_member_label = "\ud65c\uc131 \ud68c\uc6d0" if is_active else "\ube44\ud65c\uc131 \ud68c\uc6d0"
             st.markdown(
                 f'<div class="manual-summary">{int(age)}\uc138 &nbsp;&middot;&nbsp; '
-                f'{"\uc5ec\uc131" if gender == "Female" else "\ub0a8\uc131"} &nbsp;&middot;&nbsp; '
+                f'{gender_label} &nbsp;&middot;&nbsp; '
                 f'{geography_label} &nbsp;&middot;&nbsp; \uc2e0\uc6a9\uc810\uc218 {int(credit_score)} '
                 f'&nbsp;&middot;&nbsp; \uc0c1\ud488 {int(num_products)}\uac1c &nbsp;&middot;&nbsp; '
-                f'{"\ud65c\uc131 \ud68c\uc6d0" if is_active else "\ube44\ud65c\uc131 \ud68c\uc6d0"}</div>',
+                f'{active_member_label}</div>',
                 unsafe_allow_html=True,
             )
             submitted = st.form_submit_button(
