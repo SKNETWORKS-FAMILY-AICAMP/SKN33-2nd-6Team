@@ -2,8 +2,9 @@
 
 import numpy as np
 import pandas as pd
-import plotly.express as px
+import plotly.graph_objects as go
 import streamlit as st
+from plotly.subplots import make_subplots
 
 from common import ARTIFACT_DIR, get_scored_customers, page_header, render_workflow
 
@@ -133,51 +134,88 @@ m1.metric(
     "이탈자 최다 집단",
     str(most_churn[segment_col]),
     f"{int(most_churn['실제 이탈자 수']):,}명",
+    height="stretch",
 )
 m2.metric(
     "실제 이탈률 최고 집단",
     str(highest_churn_rate[segment_col]),
+    height="stretch",
 )
 m3.metric(
     "최고 이탈률",
     f"{highest_churn_rate['실제이탈률']:.1%}",
     f"표본 {int(highest_churn_rate['표본수']):,}명",
     delta_color="off",
+    height="stretch",
 )
 
-frame["실제 이탈률"] = frame["실제 이탈자 수"] / frame["표본수"]
-frame["탐지 이탈률"] = frame["탐지한 이탈자 수"] / frame["표본수"]
-frame["이탈 예측률"] = frame["이탈 예측자 수"] / frame["표본수"]
+st.markdown("#### 실제 이탈과 모델 탐지 결과 · 고객 수와 집단별 이탈률")
+figure = make_subplots(specs=[[{"secondary_y": True}]])
+series = [
+    ("실제 이탈자 수", "실제 이탈자 수", "#d98e4e"),
+    ("탐지한 이탈자 수", "탐지한 이탈자 수", "#287a70"),
+]
+for label, count_col, color in series:
+    figure.add_trace(
+        go.Bar(
+            x=frame[segment_col],
+            y=frame[count_col],
+            name=label,
+            marker_color=color,
+            text=frame[count_col],
+            texttemplate="%{text:,.0f}",
+            textposition="inside",
+            insidetextanchor="start",
+            hovertemplate=f"{label}: %{{y:,.0f}}명<extra></extra>",
+            legendgroup=label,
+        ),
+        secondary_y=False,
+    )
 
-st.markdown("#### 실제 이탈과 모델 탐지 결과 · 비율")
-plot = frame.melt(
-    id_vars=[segment_col, "표본수"],
-    value_vars=["실제 이탈률", "탐지 이탈률", "이탈 예측률"],
-    var_name="구분",
-    value_name="비율",
+figure.add_trace(
+    go.Scatter(
+        x=frame[segment_col],
+        y=frame["실제이탈률"],
+        name="집단별 실제 이탈률",
+        mode="lines+markers+text",
+        line=dict(color="#b64b5a", width=3),
+        marker=dict(size=8),
+        text=frame["실제이탈률"],
+        texttemplate="%{text:.1%}",
+        textposition=[
+            "bottom center" if str(group) == "40-49" else "top center"
+            for group in frame[segment_col]
+        ],
+        textfont=dict(color="black"),
+        hovertemplate="실제 이탈률: %{y:.1%}<extra></extra>",
+    ),
+    secondary_y=True,
 )
-figure = px.bar(
-    plot,
-    x=segment_col,
-    y="비율",
-    color="구분",
+
+figure.update_xaxes(
+    title_text=choice,
+    categoryorder="array",
+    categoryarray=config["order"],
+)
+figure.update_yaxes(title_text="고객 수(명)", tickformat=",", secondary_y=False)
+figure.update_yaxes(
+    title_text="실제 이탈률(%)",
+    tickformat=".0%",
+    showgrid=False,
+    showticklabels=True,
+    ticks="outside",
+    secondary_y=True,
+)
+figure.update_layout(
+    height=430,
     barmode="group",
-    category_orders={segment_col: config["order"]},
-    color_discrete_map={
-        "실제 이탈률": "#d98e4e",
-        "탐지 이탈률": "#287a70",
-        "이탈 예측률": "#6d78a8",
-    },
-    labels={segment_col: choice, "비율": "비율(%)"},
-    text_auto=".1%",
+    legend_title_text="",
+    margin=dict(t=10),
 )
-figure.update_yaxes(tickformat=".0%")
-figure.update_layout(height=410, legend_title_text="", margin=dict(t=10))
 st.plotly_chart(figure, width="stretch")
 st.info(
-    "각 비율은 해당 세그먼트의 전체 고객 수를 기준으로 계산합니다. 실제 이탈률은 관측된 이탈 고객, "
-    "탐지 이탈률은 모델이 잡은 실제 이탈 고객(TP), 이탈 예측률은 모델이 관리 대상으로 분류한 "
-    "전체 고객(TP+FP)의 비율입니다."
+    "막대는 고객 수(왼쪽 축), 선은 각 집단의 실제 이탈률(오른쪽 축)입니다. 실제 이탈자 수는 관측된 "
+    "이탈 고객, 탐지한 이탈자 수는 모델이 잡은 실제 이탈 고객(TP)을 뜻합니다."
 )
 
 st.markdown("#### 분석 결과에 따른 실행 제안")
