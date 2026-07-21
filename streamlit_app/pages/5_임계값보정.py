@@ -40,38 +40,38 @@ st.divider()
 st.markdown("#### 2. 운영 전략별 threshold 미리보기")
 threshold_candidates = load_v2_threshold_candidates()
 strategies = {
-    "비용 효율 · FN:FP = 3:1 (채택 기준)": {
+    "기본 · 이탈 고객 놓침 비용 3배 반영": {
         "policy": "cost_fp1_fn3_min",
-        "description": "놓친 이탈 고객의 비용을 오탐 고객의 3배로 두고 총비용을 최소화합니다.",
+        "description": "이탈 고객을 놓치는 손실을 불필요한 상담의 3배로 보고 전체 운영 손실을 최소화합니다.",
     },
-    "균형 · F1 최대": {
+    "균형 · 포착률과 상담 적중률을 고르게": {
         "policy": "f1_max",
-        "description": "Precision과 Recall 어느 한쪽으로 치우치지 않는 균형점을 선택합니다.",
+        "description": "이탈 고객 포착률과 상담 대상 적중률 중 어느 한쪽으로 치우치지 않는 기준을 선택합니다.",
     },
-    "이탈 포착 · Recall 80% 이상": {
+    "포착 우선 · 이탈 고객 80% 이상 포착": {
         "policy": "recall_at_least_80",
         "description": "실제 이탈 고객의 80% 이상을 포착하도록 관리 대상을 넓힙니다.",
     },
-    "상담 정확도 · Precision 70% 이상": {
+    "효율 우선 · 상담 적중률 70% 이상": {
         "policy": "precision_at_least_70",
         "description": "연락한 고객 중 실제 이탈 고객 비율을 70% 이상으로 유지해 상담 낭비를 줄입니다.",
     },
 }
-strategy_label = st.selectbox("운영 전략 선택", list(strategies))
+strategy_label = st.selectbox("가장 중요하게 관리할 목표", list(strategies))
 strategy = strategies[strategy_label]
 selected = threshold_candidates.loc[
     threshold_candidates["policy"].eq(strategy["policy"])
 ].iloc[0]
 
 t1, t2, t3, t4 = st.columns(4)
-t1.metric("Threshold", format_probability(float(selected["threshold"])))
+t1.metric("운영 기준 확률", format_probability(float(selected["threshold"])))
 t2.metric("관리 대상", f"{int(selected['selected']):,}명")
-t3.metric("Precision", format_probability(float(selected["precision"])))
-t4.metric("Recall", format_probability(float(selected["recall"])))
+t3.metric("상담 대상 적중률", format_probability(float(selected["precision"])))
+t4.metric("이탈 고객 포착률", format_probability(float(selected["recall"])))
 
 s1, s2, s3 = st.columns(3)
-s1.metric("F1", f"{float(selected['f1']):.3f}")
-s2.metric("Accuracy", format_probability(float(selected["accuracy"])))
+s1.metric("적중·포착 균형(F1)", f"{float(selected['f1']):.3f}")
+s2.metric("전체 예측 정확도", format_probability(float(selected["accuracy"])))
 s3.metric("관리 대상 비율", format_probability(float(selected["selection_rate"])))
 
 st.markdown(
@@ -86,7 +86,7 @@ st.markdown(
     unsafe_allow_html=True,
 )
 st.caption(
-    "위 전략 비교는 Test를 열기 전에 분리해 둔 threshold-validation 결과입니다. 전략을 바꿔도 sealed Test의 ROC-AUC·PR-AUC·Brier는 바뀌지 않으며, 관리 대상 선별 화면은 현재 채택한 FN:FP=3:1 기준(23.2%)을 유지합니다."
+    "위 전략 비교는 Test를 열기 전에 분리해 둔 threshold-validation 결과입니다. 전략을 바꿔도 sealed Test의 ROC-AUC·PR-AUC·Brier는 바뀌지 않으며, 관리 대상 선별 화면은 현재 채택한 '이탈 고객 놓침 비용 3배' 기준(23.2%)을 유지합니다."
 )
 
 with st.expander("네 가지 운영 전략 한눈에 비교"):
@@ -163,29 +163,27 @@ selected_count = int(selected_topk["selected"])
 captured_count = int(selected_topk["captured_churners"])
 false_contact_count = int(selected_topk["fp"])
 total_churners = int(selected_topk["total_churners"])
-missed_count = total_churners - captured_count
 
 k1, k2, k3, k4 = st.columns(4)
 k1.metric(
-    "상담 인력 투입 범위",
+    "상담 대상 규모",
     f"{selected_count:,}명",
     f"전체 고객 상위 {selected_rate}%",
 )
 k2.metric(
-    "상담 대상 중 실제 이탈",
+    "포착한 이탈 고객",
     f"{captured_count:,}명",
-    f"Precision {selected_topk['precision_at_k']:.1%}",
+    f"전체 이탈 고객 {total_churners:,}명",
 )
 k3.metric(
-    "전체 이탈 고객 포착",
-    f"{selected_topk['recall_at_k']:.1%}",
-    f"전체 {total_churners:,}명 중 {captured_count:,}명",
+    "상담 대상 적중률",
+    f"{selected_topk['precision_at_k']:.1%}",
+    "상담 대상 중 실제 이탈 비율",
 )
 k4.metric(
-    "놓친 이탈 고객",
-    f"{missed_count:,}명",
-    f"미포착 {1 - selected_topk['recall_at_k']:.1%}",
-    delta_color="inverse",
+    "이탈 고객 포착률",
+    f"{selected_topk['recall_at_k']:.1%}",
+    "전체 이탈 고객 중 포착 비율",
 )
 
 plot = topk.melt(
@@ -226,7 +224,8 @@ else:
 st.info(
     f"**{policy_label}** · {policy_reason}\n\n"
     f"Test 시뮬레이션에서 {selected_count:,}명을 상담하면 실제 이탈 고객 {captured_count:,}명을 포착하고, "
-    f"비이탈 고객 {false_contact_count:,}명도 상담 대상에 포함됩니다. 전체 이탈 고객 중 {missed_count:,}명은 놓치며, "
+    f"전체 이탈 고객의 {selected_topk['recall_at_k']:.1%}를 관리 범위에 포함합니다. "
+    f"비이탈 고객 {false_contact_count:,}명도 상담 대상에 포함되며, "
     f"무작위 선정 대비 효율은 {selected_topk['lift_at_k']:.1f}배입니다."
 )
 st.caption(

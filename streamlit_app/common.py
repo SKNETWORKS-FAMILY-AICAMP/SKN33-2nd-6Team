@@ -298,7 +298,7 @@ def render_workflow(current: int) -> None:
         ("pages/2_현황.py", "3. 고위험군 관리 대상"),
     ]
     st.markdown(
-        '<div class="workflow-note">고객 관리 흐름 · 순서대로 확인하면 의사결정이 이어집니다.</div>',
+        '<div class="workflow-note">세그먼트 확인 → 고객 진단 → 관리 대상 선별</div>',
         unsafe_allow_html=True,
     )
     columns = st.columns(3)
@@ -453,6 +453,26 @@ def build_action_plan(
 ) -> list[dict]:
     """Translate model evidence into reviewable, non-causal retention actions."""
 
+    if probability < threshold:
+        return [
+            {
+                "timing": "모니터링 · 우선 개입 아님",
+                "title": "정기 모니터링 유지",
+                "hypothesis": (
+                    "현재 예측 이탈확률이 운영 기준보다 낮아 즉시 유지 상담이나 "
+                    "혜택 제공이 필요한 고객으로 분류되지 않았습니다."
+                ),
+                "description": (
+                    "별도 개입은 보류하고 활동 급감·민원·잔액 변화 같은 새로운 신호가 "
+                    "확인되면 다시 진단합니다."
+                ),
+                "evidence": (
+                    f"예측확률 {format_probability(probability)} < "
+                    f"운영 기준 {format_probability(threshold)}"
+                ),
+            }
+        ]
+
     actions: list[dict] = []
     positive = shap_frame[shap_frame["shap_value"] > 0].sort_values(
         "abs_shap", ascending=False
@@ -466,8 +486,6 @@ def build_action_plan(
             f"{_format_feature_value(feature, value)} · "
             f"최종 이탈확률 {float(row.shap_value) * 100:+.1f}%p 기여"
         )
-        if probability < threshold:
-            candidate["timing"] = "참고 · 우선 개입 아님"
         actions.append(candidate)
 
     while len(actions) < 3:
@@ -490,8 +508,29 @@ def build_group_action_plan(
     profile: dict,
     group_probability: float,
     shap_frame: pd.DataFrame,
+    threshold: float | None = None,
 ) -> list[dict]:
     """Translate aggregate group SHAP evidence into reviewable campaign actions."""
+
+    if threshold is not None and group_probability < threshold:
+        return [
+            {
+                "timing": "모니터링 · 집단 우선 개입 아님",
+                "title": "집단 변화 추이 모니터링",
+                "hypothesis": (
+                    "이 집단의 평균 예측 이탈확률이 운영 기준보다 낮아 집단 전체를 "
+                    "즉시 캠페인 대상으로 정할 근거가 충분하지 않습니다."
+                ),
+                "description": (
+                    "집단 일괄 혜택은 보류하고, 집단 안에서 운영 기준을 넘는 고객만 "
+                    "개별 진단합니다."
+                ),
+                "evidence": (
+                    f"집단 평균 예측확률 {format_probability(group_probability)} < "
+                    f"운영 기준 {format_probability(threshold)}"
+                ),
+            }
+        ]
 
     actions: list[dict] = []
     positive = shap_frame[shap_frame["shap_value"] > 0].sort_values(
