@@ -9,11 +9,11 @@ from common import ARTIFACT_DIR, page_header, render_workflow
 
 
 page_header(
-    "CUSTOMER WORKFLOW · STEP 3",
+    "CUSTOMER WORKFLOW · STEP 1",
     "세그먼트 차이를 실행 전략으로 연결합니다",
     "어느 집단의 이탈률이 높고 모델이 어디에서 놓치는지 확인한 뒤, 캠페인과 모니터링 방식을 구분합니다.",
 )
-render_workflow(3)
+render_workflow(1)
 
 comparison_dir = ARTIFACT_DIR / "v2_comparison"
 CONFIG = {

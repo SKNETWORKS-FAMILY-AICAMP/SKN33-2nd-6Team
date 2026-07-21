@@ -1,4 +1,4 @@
-"""Step 1 — prioritize customers for retention outreach."""
+"""Step 3 — turn the selected target strategy into an outreach list."""
 
 import streamlit as st
 
@@ -13,11 +13,11 @@ from common import (
 
 
 page_header(
-    "CUSTOMER WORKFLOW · STEP 1",
-    "먼저 관리할 고객을 선별합니다",
-    "v2 예측확률과 운영 기준을 이용해 상담 자원을 어디에 먼저 배정할지 결정합니다.",
+    "CUSTOMER WORKFLOW · STEP 3",
+    "고위험군에서 실제 관리 대상을 확인합니다",
+    "타겟층 분석과 고객 진단 결과를 바탕으로 v2 예측확률이 높은 고객부터 상담 실행 대상으로 연결합니다.",
 )
-render_workflow(1)
+render_workflow(3)
 
 with st.spinner("전체 고객의 v2 이탈확률을 계산하고 있습니다. 첫 실행에만 잠시 걸립니다."):
     scored = get_scored_customers()
@@ -120,6 +120,7 @@ else:
         customer = {feature: selected_row[feature] for feature in feature_names}
         st.session_state["diagnosis_customer_id"] = selected_id
         st.session_state["diagnosis_customer_id_widget"] = selected_id
+        st.session_state["diagnosis_selection_mode"] = "개인"
         st.session_state["diagnosis_request"] = {
             "mode": "existing",
             "customer_id": selected_id,

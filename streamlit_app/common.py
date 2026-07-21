@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import sys
 import warnings
 from pathlib import Path
@@ -9,6 +11,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import streamlit as st
+from sklearn.model_selection import train_test_split
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -55,6 +58,39 @@ def get_raw_data() -> pd.DataFrame:
 
 
 @st.cache_data
+def get_test_customers() -> pd.DataFrame:
+    """Reconstruct and verify the one-time sealed Test customer cohort."""
+
+    raw = get_raw_data()
+    all_row_ids = np.arange(len(raw), dtype=np.int64)
+    _, test_row_ids = train_test_split(
+        all_row_ids,
+        test_size=0.20,
+        stratify=raw["Exited"],
+        random_state=42,
+    )
+    test_row_ids = np.sort(np.asarray(test_row_ids, dtype=np.int64))
+
+    manifest_path = (
+        ROOT
+        / "notebooks"
+        / "modeling_v2"
+        / "final_refit_outputs_roc_auc_v2"
+        / "sealed_test_manifest.json"
+    )
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    current_hash = hashlib.sha256(test_row_ids.tobytes()).hexdigest()
+    if len(test_row_ids) != int(manifest["rows"]):
+        raise RuntimeError("sealed Test 고객 수가 평가 manifest와 다릅니다.")
+    if current_hash != manifest["test_row_id_sha256"]:
+        raise RuntimeError("sealed Test 고객 행 해시가 평가 manifest와 다릅니다.")
+
+    test = raw.iloc[test_row_ids].copy()
+    test.insert(0, "_row_id", test_row_ids)
+    return test.reset_index(drop=True)
+
+
+@st.cache_data
 def get_test_metrics() -> pd.Series:
     frame = pd.read_csv(ARTIFACT_DIR / "v2_comparison" / "metrics_comparison.csv")
     return frame[frame["모델"].str.startswith("v2")].iloc[0]
@@ -80,7 +116,7 @@ def get_global_shap_importance() -> pd.DataFrame:
 
 @st.cache_data(show_spinner=False)
 def get_scored_customers() -> pd.DataFrame:
-    raw = get_raw_data().copy()
+    raw = get_test_customers().copy()
     bundle = get_v2_artifact()
     features = list(bundle.feature_names)
     with warnings.catch_warnings():
@@ -142,6 +178,40 @@ def explain_customer(customer_items: tuple[tuple[str, object], ...]) -> dict:
         "base_value": result.base_value,
         "additivity_error": result.additivity_error,
         "elapsed_seconds": result.elapsed_seconds,
+        "shap": frame,
+    }
+
+
+@st.cache_data(show_spinner=False)
+def explain_group(
+    group_rows: tuple[tuple[object, ...], ...],
+    profile_items: tuple[tuple[str, object], ...],
+    population_size: int,
+) -> dict:
+    """Explain a group's sampled mean v2 probability on the probability scale."""
+
+    bundle = get_v2_artifact()
+    features = list(bundle.feature_names)
+    group = pd.DataFrame(group_rows, columns=features)
+    profile = dict(profile_items)
+    explainer = EnsemblePermutationExplainer(
+        bundle=bundle,
+        background=get_shap_background(),
+    )
+    result = explainer.explain_group(
+        group,
+        population_size=population_size,
+        n_permutations=5,
+        random_state=42,
+    )
+    frame = result.as_frame(profile)
+    return {
+        "prediction": result.prediction,
+        "base_value": result.base_value,
+        "additivity_error": result.additivity_error,
+        "elapsed_seconds": result.elapsed_seconds,
+        "population_size": result.population_size,
+        "sample_size": result.sample_size,
         "shap": frame,
     }
 
@@ -223,9 +293,9 @@ def page_header(kicker: str, title: str, summary: str) -> None:
 
 def render_workflow(current: int) -> None:
     items = [
-        ("pages/2_현황.py", "1. 관리 대상 선별"),
-        ("pages/1_개별진단.py", "2. 고객 원인 진단"),
-        ("pages/6_세그먼트.py", "3. 실행 전략 확인"),
+        ("pages/6_세그먼트.py", "1. 세그먼트 전략"),
+        ("pages/1_개별진단.py", "2. 고객 이탈 진단"),
+        ("pages/2_현황.py", "3. 고위험군 관리 대상"),
     ]
     st.markdown(
         '<div class="workflow-note">고객 관리 흐름 · 순서대로 확인하면 의사결정이 이어집니다.</div>',
@@ -411,6 +481,48 @@ def build_action_plan(
                     f"예측확률 {format_probability(probability)} "
                     f"{'≥' if probability >= threshold else '<'} 운영 기준 {format_probability(threshold)}"
                 ),
+            }
+        )
+    return actions[:3]
+
+
+def build_group_action_plan(
+    profile: dict,
+    group_probability: float,
+    shap_frame: pd.DataFrame,
+) -> list[dict]:
+    """Translate aggregate group SHAP evidence into reviewable campaign actions."""
+
+    actions: list[dict] = []
+    positive = shap_frame[shap_frame["shap_value"] > 0].sort_values(
+        "abs_shap", ascending=False
+    ).head(3)
+    for rank, row in enumerate(positive.itertuples(index=False), start=1):
+        feature = str(row.feature)
+        value = profile[feature]
+        candidate = _driver_action(feature, value)
+        candidate["evidence"] = (
+            f"집단 위험 증가 요인 {rank}위 · {feature_label(feature)} "
+            f"대표값 {_format_feature_value(feature, value)} · "
+            f"집단 평균 예측위험 {float(row.shap_value) * 100:+.1f}%p 기여"
+        )
+        candidate["hypothesis"] = (
+            f"이 집단에서 {candidate['hypothesis']} 개인별 원인은 다를 수 있습니다."
+        )
+        candidate["description"] = (
+            f"집단 캠페인의 우선 확인 항목으로 설정하고, 실제 상담에서는 "
+            f"{candidate['description']}"
+        )
+        actions.append(candidate)
+
+    while len(actions) < 3:
+        actions.append(
+            {
+                "timing": "모니터링 · 집단 보완",
+                "title": "추가 집단 위험 신호 확인",
+                "hypothesis": "현재 집단 설명에서는 뚜렷한 양(+)의 SHAP 요인이 세 개 미만입니다.",
+                "description": "최근 활동 변화와 상담 이력을 추가로 집계한 뒤 캠페인 가설을 보완합니다.",
+                "evidence": f"설명 표본 평균 예측확률 {format_probability(group_probability)}",
             }
         )
     return actions[:3]
