@@ -19,7 +19,7 @@ Kaggle Playground Series S4E1의 은행 고객 이탈 합성 데이터 165,034�
 | 제공처 | Kaggle Playground Series, Season 4 Episode 1 |
 | 출처 | <https://www.kaggle.com/competitions/playground-series-s4e1> |
 | 원본 파일 | `data/raw/train.csv` |
-| 다운로드일 | 프로젝트 기록에 없음 — 제출 전 실제 다운로드 담당자가 보완해야 함 |
+| 다운로드일 | 2026-07-15 |
 | 데이터 성격 | 원본 `Churn_Modelling` 10,000행을 생성모델로 확대한 합성 데이터 |
 | 수집·관찰 기간 | 명시되지 않은 정적 스냅샷 |
 | 이용 조건 | Kaggle Competition Rules 적용. 재배포·상업 이용 전 대회 규칙 재확인 필요 |
@@ -209,8 +209,7 @@ Exited 비율을 유지하는 stratified random split(`random_state=42`)을 사�
 2. 관찰일·이탈일·관찰 기간이 없어 미래 이탈 예측과 시간 이동 성능을 검증할 수 없다.
 3. 반복 `CustomerId`의 생성 원리와 실제 동일인 여부가 확정되지 않았다.
 4. 국가·성별·연령 등 민감하거나 보호가 필요한 속성에 따른 성능 편차와 공정성 검토가 필요하다.
-5. 다운로드 날짜가 기록되지 않았다. 제출 전 Data Card에 실제 날짜를 보완해야 한다.
-6. EDA와 변수 중요도는 연관성만 보여주며 유지 활동의 인과 효과를 입증하지 않는다.
+5. EDA와 변수 중요도는 연관성만 보여주며 유지 활동의 인과 효과를 입증하지 않는다.
 
 ## 11. 결론
 
