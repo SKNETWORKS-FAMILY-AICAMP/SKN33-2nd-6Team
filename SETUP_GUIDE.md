@@ -9,8 +9,8 @@
 필요한 것은 저장소, Python 환경, 최종 v2 모델 파일 하나입니다.
 
 ~~~bash
-git clone https://github.com/naeuneo/2nd_project_team6.git
-cd 2nd_project_team6
+git clone https://github.com/SKNETWORKS-FAMILY-AICAMP/SKN33-2nd-6Team.git
+cd SKN33-2nd-6Team
 pip install -r requirements.txt
 streamlit run streamlit_app/app.py
 ~~~
@@ -18,7 +18,7 @@ streamlit run streamlit_app/app.py
 단, 실행 전에 팀에서 공유받은 churn_pipeline_v2.joblib을 다음 위치에 넣어야 합니다.
 
 ~~~text
-2nd_project_team6/
+SKN33-2nd-6Team/
 └── models/
     └── v2/
         └── churn_pipeline_v2.joblib
@@ -58,8 +58,8 @@ models 폴더 자체는 저장소에 포함되지만, 대용량 모델 파일(`*
 ### 3.1 처음 받는 경우
 
 ~~~bash
-git clone https://github.com/naeuneo/2nd_project_team6.git
-cd 2nd_project_team6
+git clone https://github.com/SKNETWORKS-FAMILY-AICAMP/SKN33-2nd-6Team.git
+cd SKN33-2nd-6Team
 ~~~
 
 ### 3.2 이미 클론한 팀원
@@ -115,7 +115,7 @@ pip install -r requirements.txt
 
 ### 4.3 PyCharm 인터프리터
 
-1. PyCharm에서 저장소 루트 2nd_project_team6을 엽니다.
+1. PyCharm에서 저장소 루트 SKN33-2nd-6Team을 엽니다.
 2. Settings → Project → Python Interpreter로 이동합니다.
 3. Add Interpreter → Local Interpreter를 선택합니다.
 4. 새 Virtualenv를 만들거나 위에서 생성한 .venv의 Python을 선택합니다.
@@ -332,7 +332,7 @@ manifest의 `model_artifact_sha256`이 새 `churn_pipeline_v2.joblib`의 SHA-256
 | FileNotFoundError: models/v2/churn_pipeline_v2.joblib | 최종 모델 파일 없음 | 5장의 경로에 모델 배치 |
 | ModuleNotFoundError: catboost/lightgbm/xgboost | 현재 환경에 패키지 미설치 | pip install -r requirements.txt |
 | ModuleNotFoundError: probability_calibration | 저장소 구조가 바뀌었거나 일부 파일만 복사 | notebooks/modeling_v2 폴더를 유지하고 저장소 전체를 최신화 |
-| ModuleNotFoundError: src | 저장소 루트가 아닌 위치에서 실행 | cd 2nd_project_team6 후 다시 실행 |
+| ModuleNotFoundError: src | 저장소 루트가 아닌 위치에서 실행 | cd SKN33-2nd-6Team 후 다시 실행 |
 | ImportError: cannot import name ... from src.data | 서로 다른 브랜치의 파일이 부분적으로 섞임 | git status 확인 후 최신 main에서 새 기능 브랜치 사용 |
 | pickle 또는 code() 관련 로드 오류 | Python/패키지 버전 불일치 | Python 3.11과 requirements 고정 버전 사용 |
 | XGBoostError: input stream corrupted | 모델 파일 손상 또는 xgboost 버전 불일치 | 모델을 다시 받고 requirements 재설치 |

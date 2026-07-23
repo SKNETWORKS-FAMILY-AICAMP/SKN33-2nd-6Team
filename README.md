@@ -295,7 +295,7 @@ Streamlit은 모델을 다시 학습하지 않습니다. 저장된 v2 artifact�
 ## 10. 프로젝트 구조
 
 ~~~text
-2nd_project_team6/
+SKN33-2nd-6Team/
 ├── README.md
 ├── SETUP_GUIDE.md
 ├── requirements.txt
@@ -338,8 +338,8 @@ Streamlit은 모델을 다시 학습하지 않습니다. 저장된 v2 artifact�
 ## 11. 실행
 
 ~~~bash
-git clone https://github.com/naeuneo/2nd_project_team6.git
-cd 2nd_project_team6
+git clone https://github.com/SKNETWORKS-FAMILY-AICAMP/SKN33-2nd-6Team.git
+cd SKN33-2nd-6Team
 pip install -r requirements.txt
 streamlit run streamlit_app/app.py
 ~~~
