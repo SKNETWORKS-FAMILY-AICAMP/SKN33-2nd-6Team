@@ -387,7 +387,15 @@ python scripts/generate_v2_comparison.py
 - 모델, 가상환경, API Key, 비밀번호, 불필요한 대용량 중간 산출물은 커밋하지 않습니다.
 - Pull Request에서 전체 앱 실행과 주요 수치를 검토한 뒤 병합합니다.
 
-## 15. 팀 회고
+## 15. 참고
+
+- 데이터: [Kaggle Playground Series S4E1](https://www.kaggle.com/competitions/playground-series-s4e1)
+- 평가 지표: [scikit-learn Model evaluation](https://scikit-learn.org/stable/modules/model_evaluation.html)
+- 주요 라이브러리: scikit-learn, CatBoost, LightGBM, XGBoost, Optuna, Streamlit, Plotly, pandas, joblib
+
+프로젝트 코드는 교육 목적의 팀 프로젝트입니다. 데이터 사용과 재배포는 Kaggle 대회 규칙을 별도로 확인해야 합니다.
+
+## 16. 팀 회고
 
 ### 김나은 — Streamlit 디자인 및 산출물 base 제작
 
@@ -412,11 +420,3 @@ python scripts/generate_v2_comparison.py
 Feature Engineering의 효과를 실험으로 검증하고 기록하며, 실패한 시도도 근거로 남기는 것의 가치를 깨달았습니다.
 예측 결과를 SHAP 중요도를 통해 실제 고객 관리 전략으로 연결하는 과정에서 가장 큰 몰입과 보람을 느꼈습니다.
 팀원들과 결과·문서를 일관되게 공유하는 데 어려움을 겪으며 협업과 재현성의 중요성을 체감했습니다.
-
-## 16. 참고
-
-- 데이터: [Kaggle Playground Series S4E1](https://www.kaggle.com/competitions/playground-series-s4e1)
-- 평가 지표: [scikit-learn Model evaluation](https://scikit-learn.org/stable/modules/model_evaluation.html)
-- 주요 라이브러리: scikit-learn, CatBoost, LightGBM, XGBoost, Optuna, Streamlit, Plotly, pandas, joblib
-
-프로젝트 코드는 교육 목적의 팀 프로젝트입니다. 데이터 사용과 재배포는 Kaggle 대회 규칙을 별도로 확인해야 합니다.
