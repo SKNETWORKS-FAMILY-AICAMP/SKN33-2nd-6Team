@@ -19,7 +19,7 @@ __pycache__/
 # dotenv 무시 설정@
 .env
 
-models/
+models/**/*.joblib
 catboost_info/
 
 .agents/
