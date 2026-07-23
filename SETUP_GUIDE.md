@@ -24,7 +24,7 @@ streamlit run streamlit_app/app.py
         └── churn_pipeline_v2.joblib
 ~~~
 
-models 폴더는 대용량 모델 커밋을 막기 위해 Git에서 제외되어 있습니다.
+models 폴더 자체는 저장소에 포함되지만, 대용량 모델 파일(`*.joblib`)은 커밋을 막기 위해 Git에서 제외되어 있습니다.
 
 ## 2. 권장 환경
 
